@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/config.json
+data/.secret.key
+data/logs/
+data/voice/
+dist/
+build/
+*.spec.bak
+.DS_Store
+data/*.tmp

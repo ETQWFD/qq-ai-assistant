@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>QQ 助手 · 设置</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<button class="menu-btn" id="menu-btn" aria-label="菜单">☰</button>
+<div class="app">
+  <!-- ================= 侧边栏 ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5C4 5.6 5.6 4 7.5 4h9C18.4 4 20 5.6 20 7.5v6c0 1.9-1.6 3.5-3.5 3.5H10l-4.2 3.2c-.5.4-1.3 0-1.3-.7V17c-.3-.6-.5-1.3-.5-2V7.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="10.5" r="1.1" fill="currentColor"/><circle cx="12.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="16" cy="10.5" r="1.1" fill="currentColor"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>QQ 助手</strong>
+        <span>AI Chat Bridge</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-page="overview"><i>◎</i>概览</button>
+      <button class="nav-item" data-page="config"><i>⚙</i>QQ 助手配置</button>
+      <button class="nav-item" data-page="persona"><i>✎</i>人物性格</button>
+      <button class="nav-item" data-page="capability"><i>◈</i>消息能力</button>
+      <button class="nav-item" data-page="logs"><i>≡</i>运行日志</button>
+      <button class="nav-item" data-page="about"><i>ⓘ</i>关于</button>
+    </nav>
+
+    <div class="side-card">
+      <div class="side-card-title">当前模式</div>
+      <div class="mode-line"><span class="dot"></span>普通聊天模式</div>
+      <div class="mode-lock">工作模式 · 未授权 <span>🔒</span></div>
+    </div>
+
+    <div class="side-foot">
+      <span id="side-version">v1.0.0</span>
+      <span class="sep">·</span>
+      <span>本地运行</span>
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="page-title">概览</h1>
+        <p id="page-sub">今天也和 TA 好好说话</p>
+      </div>
+      <div class="topbar-right">
+        <div class="pill" id="status-pill"><span class="dot"></span><span id="status-text">未连接</span></div>
+        <button class="btn ghost" id="btn-toggle-run">启动</button>
+      </div>
+    </header>
+
+    <!-- ---------- 概览 ---------- -->
+    <section class="page active" id="page-overview">
+      <div class="hero">
+        <div class="hero-main">
+          <span class="tag">PLUGIN · QQ AI ASSISTANT</span>
+          <h2>让 AI 住进你的 QQ</h2>
+          <p>填好账号与模型，确认之后即可在 QQ 里正常聊天。人格、语音、图片都在设置里调，<b>只开普通聊天模式</b>。</p>
+          <div class="hero-actions">
+            <button class="btn primary" data-goto="config">前往配置</button>
+            <button class="btn ghost" data-goto="persona">挑一个性格</button>
+          </div>
+        </div>
+        <div class="hero-orbit">
+          <div class="orbit-ring"></div>
+          <div class="orbit-core">
+            <div class="avatar" id="hero-avatar">🌙</div>
+            <span id="hero-persona">温柔知心</span>
+            <small id="hero-nick">小助手</small>
+          </div>
+          <span class="chip-float c1">语音</span>
+          <span class="chip-float c2">图片</span>
+          <span class="chip-float c3">人格</span>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><label>今日消息</label><strong id="m-received">0</strong><small>条已接收</small></div>
+        <div class="metric"><label>已回复</label><strong id="m-replied">0</strong><small id="m-fail">失败 0</small></div>
+        <div class="metric"><label>平均延迟</label><strong id="m-latency">0<em>ms</em></strong><small>模型往返</small></div>
+        <div class="metric"><label>语音发出</label><strong id="m-voice">0</strong><small>条</small></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>最近对话</h3><span class="hint">实时</span></div>
+          <div class="feed" id="feed"><div class="empty">还没有消息。启动机器人后，QQ 里收到的消息会出现在这里。</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>运行状态</h3><span class="hint" id="uptime">—</span></div>
+          <div class="kv"><span>协议端</span><b id="k-ws">—</b></div>
+          <div class="kv"><span>登录账号</span><b id="k-account">—</b></div>
+          <div class="kv"><span>在线昵称</span><b id="k-nick">—</b></div>
+          <div class="kv"><span>重连次数</span><b id="k-reconnect">0</b></div>
+          <div class="kv"><span>收发动作</span><b id="k-actions">0</b></div>
+          <div class="card-actions">
+            <button class="btn ghost sm" id="btn-probe">测试协议端</button>
+            <button class="btn ghost sm" id="btn-test-llm">测试模型</button>
+            <button class="btn ghost sm" id="btn-reset-ctx">清空记忆</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- QQ 助手配置 ---------- -->
+    <section class="page" id="page-config">
+      <div class="banner" id="cfg-banner">填写完成后点「保存并连接」，会依次校验账号、模型与协议端。</div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>账号登录</h3><p class="sub">账号密码只加密保存在本机 data/config.json，不会上传到任何服务器。</p></div>
+          <span class="badge" id="account-badge">未配置</span>
+        </div>
+
+        <div class="tabs" id="login-tabs">
+          <button class="tab active" data-mode="password">账号密码</button>
+          <button class="tab" data-mode="qrcode">扫码登录</button>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>QQ 号</span>
+            <input id="f-account" inputmode="numeric" placeholder="例如 123456789" autocomplete="off" />
+          </label>
+          <label class="field" id="field-password">
+            <span>密码 <em>本地加密存储</em></span>
+            <div class="input-wrap">
+              <input id="f-password" type="password" placeholder="填写后保存，显示为掩码" autocomplete="new-password" />
+              <button class="eye" id="toggle-pwd" type="button" aria-label="显示密码">👁</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>协议端</span>
+            <select id="f-protocol">
+              <option value="napcat">NapCat（推荐）</option>
+              <option value="lagrange">Lagrange</option>
+              <option value="custom">自定义 OneBot v11</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>WebSocket 地址</span>
+            <input id="f-ws" placeholder="ws://127.0.0.1:3001" />
+          </label>
+          <label class="field">
+            <span>HTTP 地址</span>
+            <input id="f-http" placeholder="http://127.0.0.1:3000" />
+          </label>
+          <label class="field">
+            <span>Access Token <em>可选</em></span>
+            <input id="f-token" type="password" placeholder="协议端没设置就留空" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="switch-row">
+          <label class="switch"><input type="checkbox" id="f-auto" /><span></span><b>启动时自动连接</b></label>
+          <label class="switch"><input type="checkbox" id="f-private" /><span></span><b>允许私聊</b></label>
+          <label class="switch"><input type="checkbox" id="f-groups" /><span></span><b>允许群聊</b></label>
+          <label class="switch"><input type="checkbox" id="f-at" /><span></span><b>群里必须 @ 才回复</b></label>
+        </div>
+
+        <label class="field wide">
+          <span>白名单 <em>可选，一行一个 QQ 号或群号，留空表示不限制</em></span>
+          <textarea id="f-whitelist" rows="2" placeholder="留空表示不限制任何人"></textarea>
+        </label>
+
+        <div class="note" id="qr-note" hidden>
+          扫码模式：启动 NapCat 后打开其 WebUI，用手机 QQ 扫码；本插件不保存密码，只连接本机协议端。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>AI 模型</h3><p class="sub">任意 OpenAI 兼容接口：豆包方舟、DeepSeek、OpenAI、Ollama 都可以。</p></div>
+          <span class="badge" id="model-badge">离线演示</span>
+        </div>
+        <div class="form-grid">
+          <label class="field span2">
+            <span>接口地址</span>
+            <input id="f-base" placeholder="https://ark.cn-beijing.volces.com/api/v3" />
+          </label>
+          <label class="field">
+            <span>API Key <em>本地加密存储</em></span>
+            <input id="f-key" type="password" placeholder="sk-..." autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>对话模型</span>
+            <input id="f-model" placeholder="例如 doubao-seed-1-6 / deepseek-chat" />
+          </label>
+          <label class="field">
+            <span>视觉模型 <em>可选，读图时使用</em></span>
+            <input id="f-vmodel" placeholder="留空则复用对话模型" />
+          </label>
+          <label class="field">
+            <span>记忆轮数</span>
+            <input id="f-turns" type="number" min="0" max="30" />
+          </label>
+          <label class="field">
+            <span>温度 <b id="temp-val">0.80</b></span>
+            <input id="f-temp" type="range" min="0" max="1.5" step="0.05" />
+          </label>
+          <label class="field">
+            <span>单条上限 tokens</span>
+            <input id="f-maxtok" type="number" min="64" max="4096" step="64" />
+          </label>
+        </div>
+        <div class="row-actions">
+          <button class="btn ghost sm" id="btn-test-model">测试模型连通</button>
+          <span class="inline-result" id="model-result"></span>
+        </div>
+      </div>
+
+      <div class="sticky-actions">
+        <div class="sticky-info"><b>普通聊天模式</b><span>本插件不提供工作模式，避免 AI 在 QQ 里接开发/写作等任务。</span></div>
+        <div class="sticky-btns">
+          <button class="btn ghost" id="btn-save">仅保存</button>
+          <button class="btn primary" id="btn-save-verify">保存并连接</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- 人物性格 ---------- -->
+    <section class="page" id="page-persona">
+      <div class="card">
+        <div class="card-head">
+          <div><h3>选一个性格</h3><p class="sub">人格决定 TA 在 QQ 里怎么说话，随时可以换。</p></div>
+          <span class="badge" id="persona-badge">温柔知心</span>
+        </div>
+        <div class="persona-grid" id="persona-grid"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>细节微调</h3></div>
+          <label class="field">
+            <span>称呼（TA 的名字）</span>
+            <input id="f-nickname" placeholder="小助手" />
+          </label>
+          <label class="field">
+            <span>语气强度 <b id="tone-val">55</b></span>
+            <input id="f-tone" type="range" min="0" max="100" step="5" />
+            <small class="range-hint"><i>克制</i><i>热情</i></small>
+          </label>
+          <label class="field">
+            <span>回复长度</span>
+            <div class="segmented" id="length-seg">
+              <button data-v="short">一句话</button>
+              <button data-v="medium" class="active">正常聊</button>
+              <button data-v="long">多说点</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>口头禅 <em>可选</em></span>
+            <input id="f-catch" placeholder="例如：问题不大" />
+          </label>
+          <label class="switch"><input type="checkbox" id="f-emoji" /><span></span><b>允许使用 emoji</b></label>
+          <label class="field" id="field-custom" hidden>
+            <span>自定义人设</span>
+            <textarea id="f-custom" rows="6" placeholder="写清楚：身份、说话习惯、称呼方式、在意什么、绝对不做什么。例如：你是一个开书店的中年人，说话慢，喜欢用比喻，从不给建议，只陪着聊。"></textarea>
+          </label>
+        </div>
+
+        <div class="card preview-card">
+          <div class="card-head"><h3>效果预览</h3><span class="hint">和 QQ 里一致</span></div>
+          <div class="phone">
+            <div class="phone-head"><span class="pdot"></span><b id="pv-name">小助手</b><span class="phone-mode">普通聊天</span></div>
+            <div class="bubbles" id="bubbles">
+              <div class="bub them">在吗，今天有点累。</div>
+              <div class="bub me" id="pv-reply">听起来今天真的挺累的，先别急着解决什么，跟我说说是哪件事最堵心？</div>
+            </div>
+            <div class="composer">
+              <input id="pv-input" placeholder="试着说一句…" />
+              <button class="btn primary sm" id="btn-try">发送</button>
+            </div>
+          </div>
+          <p class="pv-note" id="pv-note">预览使用当前模型；没有填 Key 时走离线演示。</p>
+        </div>
+      </div>
+
+      <div class="sticky-actions">
+        <div class="sticky-info"><b>保存后立即生效</b><span>正在进行的对话会沿用旧记忆，可用「清空记忆」重置。</span></div>
+        <div class="sticky-btns"><button class="btn primary" id="btn-save-persona">保存性格设置</button></div>
+      </div>
+    </section>
+
+    <!-- ---------- 消息能力 ---------- -->
+    <section class="page" id="page-capability">
+      <div class="card">
+        <div class="card-head"><div><h3>消息能力</h3><p class="sub">语音、图片、表情包，按需开启。</p></div></div>
+
+        <div class="cap-list">
+          <div class="cap">
+            <div class="cap-main"><b>语音回复</b><p>用 edge-tts 合成，转成 wav 后以 QQ 语音发送；失败会自动降级为文字。</p></div>
+            <label class="switch"><input type="checkbox" id="f-voice" /><span></span></label>
+          </div>
+          <div class="cap-sub" id="voice-opts">
+            <label class="field"><span>音色</span>
+              <select id="f-voice-name">
+                <option value="zh-CN-XiaoxiaoNeural">晓晓 · 温柔女声</option>
+                <option value="zh-CN-XiaoyiNeural">晓伊 · 元气女声</option>
+                <option value="zh-CN-YunxiNeural">云希 · 清朗男声</option>
+                <option value="zh-CN-YunyangNeural">云扬 · 播音男声</option>
+                <option value="zh-CN-liaoning-XiaobeiNeural">晓北 · 东北女声</option>
+              </select>
+            </label>
+            <label class="field"><span>语速</span>
+              <select id="f-voice-rate">
+                <option value="-10%">慢一点</option>
+                <option value="+0%">正常</option>
+                <option value="+10%">快一点</option>
+                <option value="+20%">很快</option>
+              </select>
+            </label>
+            <label class="field"><span>语音概率 <b id="prob-val">35%</b></span>
+              <input id="f-voice-prob" type="range" min="0" max="100" step="5" />
+            </label>
+            <div class="engine" id="tts-status">检测中…</div>
+          </div>
+
+          <div class="cap">
+            <div class="cap-main"><b>图片理解</b><p>对方发的图片会转交给视觉模型，TA 能就图里的内容回应。</p></div>
+            <label class="switch"><input type="checkbox" id="f-vision" /><span></span></label>
+          </div>
+
+          <div class="cap">
+            <div class="cap-main"><b>表情包</b><p>聊到「哈哈 / 笑死」这类情绪时，从本地表情包目录随手发一张。</p></div>
+            <label class="switch"><input type="checkbox" id="f-sticker" /><span></span></label>
+          </div>
+          <div class="cap-sub">
+            <div class="field"><span>表情包目录</span>
+              <div class="path-line"><code>data/stickers/</code><small>把 png / jpg / gif 丢进去即可，已收录 <b id="sticker-count">0</b> 张。</small></div>
+            </div>
+          </div>
+
+          <div class="cap">
+            <div class="cap-main"><b>长消息分段</b><p>超过设定字数时按标点拆成多条气泡，更像真人在发消息。</p></div>
+            <label class="switch"><input type="checkbox" id="f-split" /><span></span></label>
+          </div>
+          <div class="cap-sub">
+            <label class="field"><span>单条气泡上限 <b id="bubble-val">180</b> 字</span>
+              <input id="f-bubble" type="range" min="60" max="400" step="10" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sticky-actions">
+        <div class="sticky-info"><b>立即生效</b><span>无需重启，下一条消息就按新设置走。</span></div>
+        <div class="sticky-btns"><button class="btn primary" id="btn-save-cap">保存能力设置</button></div>
+      </div>
+    </section>
+
+    <!-- ---------- 日志 ---------- -->
+    <section class="page" id="page-logs">
+      <div class="card">
+        <div class="card-head">
+          <div><h3>运行日志</h3><p class="sub">脱敏后的实时日志，密码与 Key 不会出现在这里。</p></div>
+          <div class="log-tools">
+            <button class="chip active" data-level="all">全部</button>
+            <button class="chip" data-level="info">信息</button>
+            <button class="chip" data-level="warn">警告</button>
+            <button class="chip" data-level="error">错误</button>
+          </div>
+        </div>
+        <div class="terminal" id="terminal"></div>
+      </div>
+    </section>
+
+    <!-- ---------- 关于 ---------- -->
+    <section class="page" id="page-about">
+      <div class="card about-card">
+        <div class="about-head">
+          <div class="brand-logo lg"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5C4 5.6 5.6 4 7.5 4h9C18.4 4 20 5.6 20 7.5v6c0 1.9-1.6 3.5-3.5 3.5H10l-4.2 3.2c-.5.4-1.3 0-1.3-.7V17c-.3-.6-.5-1.3-.5-2V7.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="10.5" r="1.1" fill="currentColor"/><circle cx="12.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="16" cy="10.5" r="1.1" fill="currentColor"/></svg></div>
+          <div><h2>QQ AI 助手</h2><p>本地设置面板 · OneBot v11 消息桥 · 人格化聊天</p></div>
+        </div>
+        <div class="about-grid">
+          <div><label>版本</label><b id="about-version">1.0.0</b></div>
+          <div><label>插件 ID</label><b>qq-ai-assistant</b></div>
+          <div><label>协议</label><b>OneBot v11</b></div>
+          <div><label>Python</label><b id="about-python">—</b></div>
+          <div><label>数据目录</label><b>data/</b></div>
+          <div><label>仓库</label><b id="about-repo">github.com/ETQWFD/qq-ai-assistant</b></div>
+        </div>
+        <div class="disclaimer">
+          <b>使用说明</b>
+          <p>本插件是本地运行的第三方工具，与腾讯公司无关，请使用自己的账号并遵守 QQ 软件许可协议；不建议用于陌生人批量消息。账号密码仅加密保存在本机，协议端建议使用 NapCat 的扫码登录。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ================= 校验弹层 ================= -->
+<div class="modal-mask" id="verify-modal" hidden>
+  <div class="modal">
+    <h3>正在连接</h3>
+    <p class="modal-sub">依次检查账号、模型和 QQ 协议端</p>
+    <div class="steps" id="verify-steps"></div>
+    <div class="modal-foot"><button class="btn ghost" id="verify-close" hidden>关闭</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
