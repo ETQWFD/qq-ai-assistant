@@ -134,15 +134,41 @@ class PersonaConfig(BaseModel):
 
 
 class CapabilityConfig(BaseModel):
-    voice_reply: bool = False
+    voice_reply: bool = True
     voice_name: str = "zh-CN-XiaoxiaoNeural"
     voice_rate: str = "+0%"
-    voice_probability: int = 35
+    voice_probability: int = 40
     image_understand: bool = True
     sticker_reply: bool = True
     sticker_dir: str = "data/stickers"
     split_long: bool = True
     max_bubble_chars: int = 180
+
+
+class ImageGenConfig(BaseModel):
+    """可选：让 AI 真的画一张图再发出去（OpenAI 兼容 /images/generations）。"""
+
+    enabled: bool = False
+    base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
+    api_key: str = ""  # 落盘加密
+    model: str = ""
+    size: str = "1024x1024"
+
+
+class MediaConfig(BaseModel):
+    images_dir: str = "data/media/images"
+    videos_dir: str = "data/media/videos"
+    send_image: bool = True
+    send_video: bool = True
+    max_video_mb: int = 12
+
+
+class MemoryConfig(BaseModel):
+    enabled: bool = True
+    persist: bool = True          # 写入 SQLite，重启不丢
+    summarize_after: int = 20     # 每累计这么多条消息生成一次摘要
+    max_context: int = 12         # 每次带上的历史消息条数
+    auto_facts: bool = True       # 自动从对话里挑出值得长期记住的点
 
 
 class AppConfig(BaseModel):
@@ -151,6 +177,9 @@ class AppConfig(BaseModel):
     ai: AIConfig = Field(default_factory=AIConfig)
     persona: PersonaConfig = Field(default_factory=PersonaConfig)
     capability: CapabilityConfig = Field(default_factory=CapabilityConfig)
+    image_gen: ImageGenConfig = Field(default_factory=ImageGenConfig)
+    media: MediaConfig = Field(default_factory=MediaConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
     # 产品约束：本插件只提供普通聊天模式，工作模式不对外开放
     mode: Literal["chat"] = "chat"
     work_mode_enabled: bool = False
@@ -158,6 +187,7 @@ class AppConfig(BaseModel):
 
 
 _SECRET_FIELDS = ("password", "api_key", "access_token")
+_SECRET_SECTIONS = {"qq": ("password", "access_token"), "ai": ("api_key",), "image_gen": ("api_key",)}
 
 
 class ConfigStore:
@@ -174,22 +204,19 @@ class ConfigStore:
                 self._cache = AppConfig()
                 return self._cache
             raw = json.loads(self.path.read_text("utf-8"))
-            for section, field in (
-                ("qq", "password"),
-                ("qq", "access_token"),
-                ("ai", "api_key"),
-            ):
+            for section, fields in _SECRET_SECTIONS.items():
                 if isinstance(raw.get(section), dict):
-                    raw[section][field] = decrypt(raw[section].get(field, ""))
+                    for field in fields:
+                        raw[section][field] = decrypt(raw[section].get(field, ""))
             self._cache = AppConfig.model_validate(raw)
             return self._cache
 
     def save(self, cfg: AppConfig) -> AppConfig:
         with _lock:
             payload = cfg.model_dump()
-            payload["qq"]["password"] = encrypt(cfg.qq.password)
-            payload["qq"]["access_token"] = encrypt(cfg.qq.access_token)
-            payload["ai"]["api_key"] = encrypt(cfg.ai.api_key)
+            for section, fields in _SECRET_SECTIONS.items():
+                for field in fields:
+                    payload[section][field] = encrypt(getattr(getattr(cfg, section), field))
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), "utf-8")
@@ -204,7 +231,7 @@ class ConfigStore:
     def update(self, patch: dict) -> AppConfig:
         """合并前端提交的片段；掩码值表示"不修改"。"""
         cfg = self.load().model_copy(deep=True)
-        for section in ("qq", "ai", "persona", "capability"):
+        for section in ("qq", "ai", "persona", "capability", "image_gen", "media", "memory"):
             chunk = patch.get(section)
             if not isinstance(chunk, dict):
                 continue
@@ -230,6 +257,8 @@ class ConfigStore:
         cfg["ai"]["api_key"] = mask(raw.ai.api_key)
         cfg["qq"]["has_password"] = bool(raw.qq.password)
         cfg["ai"]["has_api_key"] = bool(raw.ai.api_key)
+        cfg["image_gen"]["api_key"] = mask(raw.image_gen.api_key)
+        cfg["image_gen"]["has_api_key"] = bool(raw.image_gen.api_key)
         return cfg
 
 

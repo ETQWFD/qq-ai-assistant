@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import sys
 import time
@@ -17,11 +18,13 @@ from fastapi.staticfiles import StaticFiles
 from .config import LOG_DIR, ROOT, store
 from .llm import LLMClient, LLMError
 from .media import StickerLibrary, TTSEngine
+from .media_lib import ImageGenerator, MediaLibrary
+from .memory import memory
 from .persona import PRESETS, preview_reply
 from .qq.brain import Brain
 from .qq.onebot import OneBotClient, probe
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PLUGIN_ID = "qq-ai-assistant"
 UI_DIR = ROOT / "ui"
 
@@ -53,6 +56,7 @@ class Supervisor:
         self.brain: Brain | None = None
         self.client: OneBotClient | None = None
         self.started_at: float = 0.0
+        self._carry = None
         self._lock = asyncio.Lock()
 
     @property
@@ -66,7 +70,7 @@ class Supervisor:
             cfg = store.load()
             if not cfg.qq.ws_url:
                 raise HTTPException(400, "请先填写协议端地址")
-            brain = Brain(log)
+            brain = Brain(log, previous=self._carry)
             client = OneBotClient(
                 ws_url=cfg.qq.ws_url,
                 http_url=cfg.qq.http_url,
@@ -86,6 +90,8 @@ class Supervisor:
             if self.client:
                 await self.client.stop()
                 log("info", "机器人已停止")
+            if self.brain:
+                self._carry = self.brain.stats
             self.client = None
             self.brain = None
             self.started_at = 0.0
@@ -123,7 +129,7 @@ sup = Supervisor()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     cfg = store.load()
-    log("info", f"QQ AI 助手 v{VERSION} 已就绪（设置面板 http://127.0.0.1:8765）")
+    log("info", f"QQ AI 助手 v{VERSION} 已就绪（设置面板 http://127.0.0.1:45348）")
     if cfg.qq.auto_connect and cfg.qq.ws_url and (cfg.qq.account or cfg.qq.login_mode == "qrcode"):
         try:
             await sup.start()
@@ -159,6 +165,16 @@ async def meta():
         "tts": TTSEngine().status(),
         "stickers": StickerLibrary(cfg.capability.sticker_dir).count(),
         "python": sys.version.split()[0],
+        "memory": memory.stats(),
+        "media": MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir).counts(),
+        "endpoints": {"settings": "http://127.0.0.1:45348", "docs": "/docs"},
+        "features": {
+            "voice": TTSEngine().available,
+            "image_send": cfg.media.send_image,
+            "video_send": cfg.media.send_video,
+            "image_gen": ImageGenerator(cfg.image_gen).ready,
+            "memory": cfg.memory.enabled,
+        },
     }
 
 
@@ -339,3 +355,125 @@ async def activity():
 @app.get("/api/personas")
 async def personas():
     return {"items": PRESETS}
+
+
+# --------------------------------------------------------------------------- #
+# 记忆
+# --------------------------------------------------------------------------- #
+@app.get("/api/memory/sessions")
+async def memory_sessions():
+    return {"items": memory.list_sessions(), "stats": memory.stats()}
+
+
+@app.get("/api/memory/sessions/{sid}")
+async def memory_session_detail(sid: int):
+    row = memory.get_session(sid)
+    if not row:
+        raise HTTPException(404, "会话不存在")
+    return {
+        "session": row,
+        "summary": memory.summary(sid),
+        "facts": memory.facts(sid),
+        "messages": memory.messages(sid, limit=120),
+    }
+
+
+@app.post("/api/memory/facts")
+async def memory_add_fact(request: Request):
+    body = await request.json()
+    sid = int(body.get("session_id") or 0)
+    content = str(body.get("content") or "").strip()
+    if not sid or not content:
+        raise HTTPException(422, "缺少 session_id 或内容")
+    if not memory.get_session(sid):
+        raise HTTPException(404, "会话不存在")
+    fid = memory.add_fact(sid, content)
+    log("info", f"新增记忆点：{content[:24]}")
+    return {"ok": True, "id": fid, "facts": memory.facts(sid)}
+
+
+@app.delete("/api/memory/facts/{fid}")
+async def memory_delete_fact(fid: int):
+    memory.delete_fact(fid)
+    return {"ok": True}
+
+
+@app.post("/api/memory/sessions/{sid}/clear")
+async def memory_clear_session(sid: int):
+    memory.clear_session(sid)
+    log("info", "已清空一段对话记忆")
+    return {"ok": True}
+
+
+@app.delete("/api/memory/sessions/{sid}")
+async def memory_delete_session(sid: int):
+    memory.delete_session(sid)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- #
+# 媒体库
+# --------------------------------------------------------------------------- #
+@app.get("/api/media")
+async def media_list(kind: str = "image"):
+    if kind not in ("image", "video"):
+        raise HTTPException(422, "kind 只能是 image 或 video")
+    cfg = store.load()
+    lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
+    return {"items": lib.list(kind), "counts": lib.counts()}
+
+
+@app.get("/api/media/file")
+async def media_file(kind: str, name: str):
+    if kind not in ("image", "video"):
+        raise HTTPException(422, "kind 只能是 image 或 video")
+    cfg = store.load()
+    lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
+    target = lib._folder(kind) / Path(name).name
+    if not target.exists() or not target.is_file():
+        raise HTTPException(404, "素材不存在")
+    return FileResponse(target)
+
+
+@app.post("/api/media/upload")
+async def media_upload(request: Request):
+    body = await request.json()
+    kind = body.get("kind") or "image"
+    if kind not in ("image", "video"):
+        raise HTTPException(422, "kind 只能是 image 或 video")
+    try:
+        blob = base64.b64decode(body.get("data_base64") or "")
+    except Exception:
+        raise HTTPException(422, "数据不是合法的 base64")
+    cfg = store.load()
+    lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
+    try:
+        item = lib.add(kind, body.get("name") or f"{kind}.png", blob)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    log("info", f"媒体库新增 {item['name']}（{item['size_kb']}KB）")
+    return {"ok": True, "item": item, "counts": lib.counts()}
+
+
+@app.post("/api/media/delete")
+async def media_delete(request: Request):
+    body = await request.json()
+    kind = body.get("kind") or "image"
+    name = body.get("name") or ""
+    cfg = store.load()
+    lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
+    ok = lib.delete(kind, name)
+    return {"ok": ok, "counts": lib.counts()}
+
+
+@app.post("/api/media/test-gen")
+async def media_test_gen():
+    cfg = store.load()
+    gen = ImageGenerator(cfg.image_gen)
+    if not gen.ready:
+        return {"ok": False, "message": "请先填接口、Key 和模型，并打开开关"}
+    path, err = await gen.generate("一只坐在窗台上的橘猫，水彩插画风格")
+    if not path:
+        return {"ok": False, "message": err[:200]}
+    rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+    return {"ok": True, "file": str(rel), "size_kb": round(path.stat().st_size / 1024, 1)}

@@ -43,11 +43,12 @@ class LLMClient:
     def ready(self) -> bool:
         return bool(self.cfg.api_key and self.cfg.model)
 
-    def _messages(self, history: list[dict], text: str, images: list[str]) -> list[dict]:
+    def _messages(self, history: list[dict], text: str, images: list[str],
+                  memory_context: str = "") -> list[dict]:
         from .persona import build_system_prompt
 
         msgs: list[dict[str, Any]] = [
-            {"role": "system", "content": build_system_prompt(self.persona)}
+            {"role": "system", "content": build_system_prompt(self.persona, memory_context=memory_context)}
         ]
         msgs.extend(history)
         if images:
@@ -62,7 +63,8 @@ class LLMClient:
         return msgs
 
     async def chat(self, text: str, history: list[dict] | None = None,
-                   images: list[str] | None = None) -> LLMResult:
+                   images: list[str] | None = None,
+                   memory_context: str = "") -> LLMResult:
         started = time.perf_counter()
         images = images or []
         if not self.ready:
@@ -71,7 +73,7 @@ class LLMClient:
         model = self.cfg.vision_model if (images and self.cfg.vision_model) else self.cfg.model
         payload = {
             "model": model,
-            "messages": self._messages(history or [], text, images),
+            "messages": self._messages(history or [], text, images, memory_context),
             "temperature": self.cfg.temperature,
             "max_tokens": self.cfg.max_tokens,
             "stream": False,

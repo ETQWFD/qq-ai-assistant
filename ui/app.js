@@ -52,6 +52,7 @@ const PAGE_META = {
   config: ["QQ 助手配置", "账号、模型与连接方式"],
   persona: ["人物性格", "决定 TA 在 QQ 里怎么说话"],
   capability: ["消息能力", "语音、图片与表情包"],
+  memory: ["记忆", "对话摘要与长期记忆点"],
   logs: ["运行日志", "实时输出，敏感信息已脱敏"],
   about: ["关于", "插件信息与使用说明"],
 };
@@ -66,6 +67,7 @@ function goto(page) {
   $(".sidebar").classList.remove("open");
   if (location.hash !== `#${page}`) history.replaceState(null, "", `#${page}`);
   if (page === "logs") renderLogs();
+  if (page === "memory") loadMemory();
 }
 
 $("#nav").addEventListener("click", (e) => {
@@ -85,6 +87,11 @@ const FIELDS = {
   voiceProb: "#f-voice-prob", vision: "#f-vision", sticker: "#f-sticker",
   split: "#f-split", bubble: "#f-bubble", whitelist: "#f-whitelist",
   password: "#f-password", key: "#f-key", token: "#f-token",
+  sendImage: "#f-send-image", sendVideo: "#f-send-video",
+  gen: "#f-gen", genBase: "#f-gen-base", genModel: "#f-gen-model",
+  genKey: "#f-gen-key", genSize: "#f-gen-size",
+  memEnabled: "#f-mem-enabled", memFacts: "#f-mem-facts",
+  memSum: "#f-mem-sum", memCtx: "#f-mem-ctx",
 };
 
 function fillForm(cfg) {
@@ -131,6 +138,22 @@ function fillForm(cfg) {
   $(FIELDS.split).checked = !!cap.split_long;
   $(FIELDS.bubble).value = cap.max_bubble_chars;
   $("#bubble-val").textContent = cap.max_bubble_chars;
+
+  $(FIELDS.sendImage).checked = !!cfg.media.send_image;
+  $(FIELDS.sendVideo).checked = !!cfg.media.send_video;
+  $(FIELDS.gen).checked = !!cfg.image_gen.enabled;
+  $(FIELDS.genBase).value = cfg.image_gen.base_url || "";
+  $(FIELDS.genModel).value = cfg.image_gen.model || "";
+  $(FIELDS.genKey).value = "";
+  $(FIELDS.genKey).placeholder = cfg.image_gen.has_api_key ? "已加密保存（••••），留空不改" : "留空则用对话模型 Key";
+  $(FIELDS.genSize).value = cfg.image_gen.size || "1024x1024";
+
+  $(FIELDS.memEnabled).checked = !!cfg.memory.enabled;
+  $(FIELDS.memFacts).checked = !!cfg.memory.auto_facts;
+  $(FIELDS.memSum).value = cfg.memory.summarize_after;
+  $(FIELDS.memCtx).value = cfg.memory.max_context;
+  $("#mem-sum-val").textContent = cfg.memory.summarize_after;
+  $("#mem-ctx-val").textContent = cfg.memory.max_context;
 
   setLoginTab(qq.login_mode || "password");
   markPersona();
@@ -211,7 +234,26 @@ function collect() {
     split_long: $(FIELDS.split).checked,
     max_bubble_chars: Number($(FIELDS.bubble).value),
   };
-  return { qq, ai, persona, capability };
+  const image_gen = {
+    enabled: $(FIELDS.gen).checked,
+    base_url: $(FIELDS.genBase).value.trim(),
+    model: $(FIELDS.genModel).value.trim(),
+    size: $(FIELDS.genSize).value,
+  };
+  const genKey = $(FIELDS.genKey).value;
+  if (genKey) image_gen.api_key = genKey;
+
+  const media = {
+    send_image: $(FIELDS.sendImage).checked,
+    send_video: $(FIELDS.sendVideo).checked,
+  };
+  const memory = {
+    enabled: $(FIELDS.memEnabled).checked,
+    auto_facts: $(FIELDS.memFacts).checked,
+    summarize_after: Number($(FIELDS.memSum).value),
+    max_context: Number($(FIELDS.memCtx).value),
+  };
+  return { qq, ai, persona, capability, image_gen, media, memory };
 }
 
 /* ------------------------------ 登录方式 ------------------------------ */
@@ -528,7 +570,8 @@ function renderStatus(st) {
   $("#m-replied").textContent = s.replied ?? 0;
   $("#m-fail").textContent = `失败 ${s.failed ?? 0}`;
   $("#m-latency").innerHTML = `${s.avg_latency_ms ?? 0}<em>ms</em>`;
-  $("#m-voice").textContent = s.voice_sent ?? 0;
+  $("#m-media").textContent = (s.images_sent ?? 0) + (s.videos_sent ?? 0);
+  $("#m-voice").textContent = `语音 ${s.voice_sent ?? 0} 条`;
 
   if (st.last_error) text.title = st.last_error;
 }
@@ -578,6 +621,16 @@ async function boot() {
       $("#voice-opts").style.opacity = ".45";
     }
 
+    const genStatus = $("#gen-status");
+    if (meta.features?.image_gen) {
+      genStatus.className = "engine ok";
+      genStatus.textContent = "画图模型已就绪，说「画一只猫」就会现画一张";
+    } else {
+      genStatus.className = "engine";
+      genStatus.textContent = "未配置画图模型，将使用媒体库里的图";
+    }
+    loadMedia("image");
+
     renderPersonaGrid();
     fillForm(cfg);
     await refreshStatus();
@@ -591,5 +644,191 @@ async function boot() {
   setInterval(refreshStatus, 2500);
   setInterval(pollLogs, 1800);
 }
+
+/* ------------------------------ 记忆 ------------------------------ */
+async function loadMemory(selectId) {
+  try {
+    const data = await api("/api/memory/sessions");
+    const items = data.items || [];
+    $("#memory-stats").textContent =
+      `${data.stats.sessions} 段 · ${data.stats.messages} 条 · ${data.stats.size_kb}KB`;
+    $("#mem-count").textContent = `${items.length} 段`;
+
+    const box = $("#mem-sessions");
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">还没有记录。机器人上线后聊几句就会出现。</div>';
+      $("#mem-title").textContent = "选择一段对话";
+      $("#mem-sub").textContent = "左侧列出所有聊过的人";
+      $("#fact-list").innerHTML = '<span class="empty-sm">还没有记录。</span>';
+      $("#mem-summary").textContent = "—";
+      $("#mem-messages").innerHTML = '<div class="empty">—</div>';
+      $("#btn-mem-clear").disabled = true;
+      return;
+    }
+    box.innerHTML = items.map((it) => {
+      const time = new Date(it.updated_at * 1000).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
+      const who = it.nickname || it.user_id || it.key;
+      return `<button class="mem-item ${state.memSelected === it.id ? "sel" : ""}" data-id="${it.id}">
+        <div class="mem-avatar">${esc(who.slice(0, 1))}</div>
+        <div class="mem-meta"><b>${esc(who)}</b><small>${it.msg_count} 条 · ${time}</small></div>
+        <span class="mem-tag">${it.target_type === "group" ? "群" : "私"}</span>
+      </button>`;
+    }).join("");
+
+    const target = selectId || state.memSelected;
+    const exists = items.some((x) => x.id === target);
+    if (exists) await openSession(target);
+    else await openSession(items[0].id);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function openSession(id) {
+  const d = await api(`/api/memory/sessions/${id}`);
+  state.memSelected = id;
+  $$(".mem-item").forEach((n) => n.classList.toggle("sel", Number(n.dataset.id) === id));
+  const s0 = d.session;
+  $("#mem-title").textContent = s0.nickname || s0.user_id || "对话";
+  $("#mem-sub").textContent = `${s0.target_type === "group" ? "群聊" : "私聊"} · ${s0.msg_count ?? d.messages.length} 条消息`;
+  $("#btn-mem-clear").disabled = false;
+  $("#mem-summary").textContent = d.summary || "还没到生成摘要的条数，多聊几句就会自动总结。";
+
+  $("#fact-list").innerHTML = d.facts.length
+    ? d.facts.map((f) => `<span class="fact-chip">${esc(f.content)}<button data-fid="${f.id}" title="删除">✕</button></span>`).join("")
+    : '<span class="empty-sm">还没有，可以手动添加一句 TA 不会忘的事。</span>';
+
+  const bubbles = d.messages.slice(-40);
+  $("#mem-messages").innerHTML = bubbles.length
+    ? bubbles.map((m) => `<div class="bub ${m.role === "user" ? "them" : "me"}">${esc(m.content)}</div>`).join("")
+    : '<div class="empty">—</div>';
+  const pane = $("#mem-messages");
+  pane.scrollTop = pane.scrollHeight;
+}
+
+$("#mem-sessions").addEventListener("click", (e) => {
+  const item = e.target.closest(".mem-item");
+  if (item) openSession(Number(item.dataset.id));
+});
+
+$("#btn-mem-clear").addEventListener("click", async () => {
+  if (!state.memSelected) return;
+  if (!confirm("清空这段对话的消息、摘要和记忆点？")) return;
+  await api(`/api/memory/sessions/${state.memSelected}/clear`, { method: "POST", body: {} });
+  toast("已清空这段记忆");
+  loadMemory(state.memSelected);
+});
+
+$("#btn-add-fact").addEventListener("click", async () => {
+  const input = $("#fact-input");
+  const content = input.value.trim();
+  if (!content || !state.memSelected) return;
+  try {
+    await api("/api/memory/facts", { method: "POST", body: { session_id: state.memSelected, content } });
+    input.value = "";
+    openSession(state.memSelected);
+    toast("记住了");
+  } catch (e) { toast(e.message, true); }
+});
+$("#fact-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#btn-add-fact").click(); });
+
+$("#fact-list").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-fid]");
+  if (!btn) return;
+  await api(`/api/memory/facts/${btn.dataset.fid}`, { method: "DELETE" });
+  openSession(state.memSelected);
+});
+
+$("#f-mem-sum").addEventListener("input", (e) => { $("#mem-sum-val").textContent = e.target.value; });
+$("#f-mem-ctx").addEventListener("input", (e) => { $("#mem-ctx-val").textContent = e.target.value; });
+$("#btn-save-memory").addEventListener("click", async () => {
+  try { await saveConfig(); } catch (e) { toast(e.message, true); }
+});
+
+/* ------------------------------ 媒体库 ------------------------------ */
+state.mediaKind = "image";
+
+const mediaURL = (kind, name) =>
+  `/api/media/file?kind=${kind}&name=${encodeURIComponent(name)}`;
+
+async function loadMedia(kind) {
+  state.mediaKind = kind || state.mediaKind;
+  try {
+    const d = await api(`/api/media?kind=${state.mediaKind}`);
+    $("#cnt-img").textContent = d.counts.images;
+    $("#cnt-vid").textContent = d.counts.videos;
+    const grid = $("#media-grid");
+    if (!d.items.length) {
+      grid.innerHTML = `<div class="media-empty">${state.mediaKind === "image" ? "还没有图片" : "还没有视频"}，点「上传素材」加几个。</div>`;
+      return;
+    }
+    grid.innerHTML = d.items.map((it) => {
+      const thumb = state.mediaKind === "image"
+        ? `<img src="${mediaURL("image", it.name)}" alt="${esc(it.name)}" loading="lazy" />`
+        : `<video src="${mediaURL("video", it.name)}" muted preload="metadata"></video>`;
+      return `<div class="media-item">${thumb}
+        <button class="del" data-kind="${state.mediaKind}" data-name="${esc(it.name)}" title="删除">✕</button>
+        <span class="nm">${esc(it.name)}</span></div>`;
+    }).join("");
+  } catch (e) { /* ignore */ }
+}
+
+$("#media-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  $$("#media-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  loadMedia(b.dataset.kind);
+});
+
+$("#btn-upload").addEventListener("click", () => $("#media-file").click());
+
+$("#media-file").addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  const hint = $("#upload-hint");
+  for (const file of files) {
+    const kind = file.type.startsWith("video/") ? "video" : "image";
+    hint.textContent = `正在上传 ${file.name}…`;
+    const base64 = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.readAsDataURL(file);
+    });
+    try {
+      await api("/api/media/upload", { method: "POST", body: { kind, name: file.name, data_base64: base64 } });
+    } catch (err) { toast(`${file.name}: ${err.message}`, true); }
+  }
+  hint.textContent = "支持 jpg/png/gif/mp4，单个不超过 40MB";
+  e.target.value = "";
+  toast(`已上传 ${files.length} 个素材`);
+  loadMedia(state.mediaKind);
+});
+
+$("#media-grid").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".del"); if (!btn) return;
+  if (!confirm(`删除 ${btn.dataset.name}？`)) return;
+  await api("/api/media/delete", { method: "POST", body: { kind: btn.dataset.kind, name: btn.dataset.name } });
+  loadMedia(state.mediaKind);
+});
+
+$("#btn-test-gen").addEventListener("click", async () => {
+  const el = $("#gen-status");
+  el.className = "engine";
+  el.textContent = "正在生成，可能要几十秒…";
+  try {
+    await saveConfig(false);
+    const res = await api("/api/media/test-gen", { method: "POST" });
+    if (res.ok) {
+      el.className = "engine ok";
+      el.textContent = `生成成功：${res.file}（${res.size_kb}KB），已放进图片库`;
+      loadMedia("image");
+    } else {
+      el.className = "engine err";
+      el.textContent = res.message;
+    }
+  } catch (e) {
+    el.className = "engine err";
+    el.textContent = e.message;
+  }
+});
 
 boot();

@@ -2,7 +2,7 @@
 """启动入口：拉起本地设置面板并自动打开浏览器。
 
 用法:
-    python run.py            # 默认 http://127.0.0.1:8765
+    python run.py            # 默认 http://127.0.0.1:45348
     python run.py --port 9000 --no-browser
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ def _wait_port(host: str, port: int, timeout: float = 15.0) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="QQ AI 助手")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=45348)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 

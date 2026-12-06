@@ -127,7 +127,7 @@ _LENGTH_HINT = {
 }
 
 
-def build_system_prompt(persona, *, mode: str = "chat") -> str:
+def build_system_prompt(persona, *, mode: str = "chat", memory_context: str = "") -> str:
     preset = PRESET_MAP.get(persona.preset_id, PRESET_MAP["warm"])
     core = persona.custom_prompt.strip() if persona.preset_id == "custom" else preset["prompt"]
     if not core:
@@ -157,6 +157,8 @@ def build_system_prompt(persona, *, mode: str = "chat") -> str:
     )
     if mode != "chat":
         parts.append("6. 当前为普通聊天模式，工作模式不可用。")
+    if memory_context:
+        parts.append("【记忆】\n" + memory_context)
     return "\n".join(parts)
 
 

@@ -11,3 +11,5 @@ build/
 *.spec.bak
 .DS_Store
 data/*.tmp
+data/memory.db*
+data/media/generated/

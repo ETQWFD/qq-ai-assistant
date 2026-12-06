@@ -26,6 +26,7 @@
       <button class="nav-item" data-page="config"><i>⚙</i>QQ 助手配置</button>
       <button class="nav-item" data-page="persona"><i>✎</i>人物性格</button>
       <button class="nav-item" data-page="capability"><i>◈</i>消息能力</button>
+      <button class="nav-item" data-page="memory"><i>◍</i>记忆</button>
       <button class="nav-item" data-page="logs"><i>≡</i>运行日志</button>
       <button class="nav-item" data-page="about"><i>ⓘ</i>关于</button>
     </nav>
@@ -85,7 +86,7 @@
         <div class="metric"><label>今日消息</label><strong id="m-received">0</strong><small>条已接收</small></div>
         <div class="metric"><label>已回复</label><strong id="m-replied">0</strong><small id="m-fail">失败 0</small></div>
         <div class="metric"><label>平均延迟</label><strong id="m-latency">0<em>ms</em></strong><small>模型往返</small></div>
-        <div class="metric"><label>语音发出</label><strong id="m-voice">0</strong><small>条</small></div>
+        <div class="metric"><label>媒体发送</label><strong id="m-media">0</strong><small id="m-voice">语音 0 条</small></div>
       </div>
 
       <div class="grid-2">
@@ -350,9 +351,114 @@
         </div>
       </div>
 
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>图片与视频</h3><p class="sub">聊天里说「发张图」「来段视频」时，从媒体库挑一个发过去；配了画图模型则现场画一张。</p></div>
+          <div class="media-switches">
+            <label class="switch"><input type="checkbox" id="f-send-image" /><span></span><b>图片</b></label>
+            <label class="switch"><input type="checkbox" id="f-send-video" /><span></span><b>视频</b></label>
+          </div>
+        </div>
+
+        <div class="cap-sub">
+          <div class="field">
+            <span>媒体库 <em>图片 <b id="cnt-img">0</b> 张 · 视频 <b id="cnt-vid">0</b> 段</em></span>
+            <div class="media-tools">
+              <div class="segmented" id="media-tabs">
+                <button data-kind="image" class="active">图片</button>
+                <button data-kind="video">视频</button>
+              </div>
+              <input type="file" id="media-file" hidden multiple accept="image/*,video/*" />
+              <button class="btn ghost sm" id="btn-upload">上传素材</button>
+              <span class="hint" id="upload-hint">支持 jpg/png/gif/mp4，单个不超过 40MB</span>
+            </div>
+            <div class="media-grid" id="media-grid"></div>
+          </div>
+        </div>
+
+        <div class="cap">
+          <div class="cap-main"><b>AI 画图</b><p>可选。配置 OpenAI 兼容的 /images/generations 后，AI 能真的画一张图发给你；没配就用媒体库里的图。</p></div>
+          <label class="switch"><input type="checkbox" id="f-gen" /><span></span></label>
+        </div>
+        <div class="cap-sub">
+          <label class="field"><span>接口地址</span><input id="f-gen-base" placeholder="https://ark.cn-beijing.volces.com/api/v3" /></label>
+          <label class="field"><span>画图模型</span><input id="f-gen-model" placeholder="例如 doubao-seedream-3-0-t2i" /></label>
+          <label class="field"><span>API Key <em>本地加密</em></span><input id="f-gen-key" type="password" placeholder="留空不改" autocomplete="off" /></label>
+          <label class="field"><span>尺寸</span>
+            <select id="f-gen-size">
+              <option value="1024x1024">1024 × 1024</option>
+              <option value="768x1024">768 × 1024 竖</option>
+              <option value="1024x768">1024 × 768 横</option>
+              <option value="512x512">512 × 512</option>
+            </select>
+          </label>
+          <div class="engine" id="gen-status">检测中…</div>
+          <button class="btn ghost sm" id="btn-test-gen">生成一张测试图</button>
+        </div>
+      </div>
+
       <div class="sticky-actions">
         <div class="sticky-info"><b>立即生效</b><span>无需重启，下一条消息就按新设置走。</span></div>
         <div class="sticky-btns"><button class="btn primary" id="btn-save-cap">保存能力设置</button></div>
+      </div>
+    </section>
+
+    <!-- ---------- 记忆 ---------- -->
+    <section class="page" id="page-memory">
+      <div class="card">
+        <div class="card-head">
+          <div><h3>记忆</h3><p class="sub">对话、摘要和长期记忆点都存在本机 data/memory.db，重启、换设备拷贝都不会丢。</p></div>
+          <span class="badge" id="memory-stats">—</span>
+        </div>
+        <div class="switch-row">
+          <label class="switch"><input type="checkbox" id="f-mem-enabled" /><span></span><b>开启记忆</b></label>
+          <label class="switch"><input type="checkbox" id="f-mem-facts" /><span></span><b>自动记下称呼 / 喜好</b></label>
+        </div>
+        <div class="form-grid" style="margin-top:16px">
+          <label class="field"><span>每多少条消息生成摘要 <b id="mem-sum-val">20</b></span>
+            <input id="f-mem-sum" type="range" min="6" max="60" step="2" /></label>
+          <label class="field"><span>每次带上的历史条数 <b id="mem-ctx-val">12</b></span>
+            <input id="f-mem-ctx" type="range" min="2" max="30" step="2" /></label>
+        </div>
+        <div class="row-actions"><button class="btn ghost sm" id="btn-save-memory">保存记忆设置</button></div>
+      </div>
+
+      <div class="memory-layout">
+        <div class="card mem-list">
+          <div class="card-head"><h3>聊过的人</h3><span class="hint" id="mem-count">0 段</span></div>
+          <div class="mem-sessions" id="mem-sessions">
+            <div class="empty">还没有记录。机器人上线后聊几句就会出现。</div>
+          </div>
+        </div>
+
+        <div class="card mem-detail">
+          <div class="card-head">
+            <div><h3 id="mem-title">选择一段对话</h3><p class="sub" id="mem-sub">左侧列出所有聊过的人</p></div>
+            <button class="btn ghost sm" id="btn-mem-clear" disabled>清空这段记忆</button>
+          </div>
+
+          <div class="mem-block">
+            <span class="mini-label">长期记忆点</span>
+            <div class="fact-list" id="fact-list"><span class="empty-sm">还没有，可以手动添加一句 TA 不会忘的事。</span></div>
+            <div class="fact-add">
+              <input id="fact-input" placeholder="例如：对花生过敏 / 在杭州做设计 / 下个月要考试" />
+              <button class="btn ghost sm" id="btn-add-fact">添加</button>
+            </div>
+          </div>
+
+          <div class="mem-block">
+            <span class="mini-label">对话摘要</span>
+            <p class="mem-summary" id="mem-summary">—</p>
+          </div>
+
+          <div class="mem-block">
+            <span class="mini-label">最近消息</span>
+            <div class="bubbles mem-bubbles" id="mem-messages">
+              <div class="empty">—</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -384,7 +490,7 @@
           <div><label>插件 ID</label><b>qq-ai-assistant</b></div>
           <div><label>协议</label><b>OneBot v11</b></div>
           <div><label>Python</label><b id="about-python">—</b></div>
-          <div><label>数据目录</label><b>data/</b></div>
+          <div><label>本机设置地址</label><b>127.0.0.1:45348</b></div>
           <div><label>仓库</label><b id="about-repo">github.com/ETQWFD/qq-ai-assistant</b></div>
         </div>
         <div class="disclaimer">
