@@ -80,6 +80,12 @@ class Supervisor:
     def running(self) -> bool:
         return bool(self.client and self.client.state.status in ("online", "connecting"))
 
+    def channel_alive(self) -> bool:
+        """官方通道自带重连循环：任务还活着就别再起第二个实例（会被服务端互相踢下线）。"""
+        client = self.client
+        task = getattr(client, "_task", None) if client else None
+        return bool(task and not task.done())
+
     async def start(self) -> dict:
         async with self._lock:
             if self.running:
@@ -170,6 +176,11 @@ async def _health_loop() -> None:
         try:
             cfg = store.load()
             if cfg.qq.auto_connect and not sup.running:
+                if sup.channel_alive():
+                    if sup.client and sup.client.state.status != "connecting":
+                        sup.client.state.status = "connecting"
+                    await asyncio.sleep(30)
+                    continue
                 log("info", "检测到通道不在线，自动重连")
                 await sup.start()
         except Exception as exc:

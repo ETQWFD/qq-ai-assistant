@@ -100,6 +100,7 @@ class Brain:
         self.tts = TTSEngine()
         self.client: OneBotClient | None = None
         self.after_reply = None
+        self._hint_at: dict[str, float] = {}
 
     def attach(self, client: OneBotClient) -> None:
         self.client = client
@@ -164,6 +165,12 @@ class Brain:
                                     "target": "private", "at": time.time()})
                 else:
                     self.log("info", f"未绑定状态下忽略来自 {user_id} 的消息（需配对码）")
+                    now = time.time()
+                    if msg_type == "private" and now - self._hint_at.get(user_id, 0) > 600:
+                        self._hint_at[user_id] = now
+                        await self._say({"type": "private", "id": user_id},
+                                        "我还没绑定主人。请打开 127.0.0.1:45348 的「QQ 助手配置」，"
+                                        "把那里的 6 位配对码发给我，就能开始聊了。")
                 return
             if user_id != owner:
                 self.log("info", f"已忽略非主人消息：{user_id}")

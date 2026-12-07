@@ -51,6 +51,7 @@ class OfficialBot:
     _last_msg_id: dict[str, str] = field(default_factory=dict)
     _msg_seq: dict[str, int] = field(default_factory=dict)
     _self_name: str = "机器人"
+    _last_close: str = ""
 
     # ------------------------------------------------------------------ #
     def _log(self, level: str, msg: str) -> None:
@@ -132,11 +133,14 @@ class OfficialBot:
                 async with websockets.connect(url, max_size=16 * 1024 * 1024,
                                               ping_interval=None) as ws:
                     await self._session(ws, token)
+                if not self._closing:
+                    self.state.status = "connecting"
                 backoff = 3
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                self.state.status = "error"
+                # 交给本协程自己重连，别把状态打成 error 让看门狗再开一个实例
+                self.state.status = "connecting"
                 self.state.last_error = f"{type(exc).__name__}: {exc}"[:200]
                 self.state.reconnects += 1
                 self._log("warn", f"官方机器人连接异常：{self.state.last_error}，{backoff}s 后重试")
@@ -164,7 +168,12 @@ class OfficialBot:
                 await self._dispatch(ws, msg)
         finally:
             worker.cancel()
-            self.state.status = "error" if not self._closing else "stopped"
+            code = getattr(ws, "close_code", None)
+            reason = getattr(ws, "close_reason", "") or ""
+            if code:
+                self._last_close = f"{code} {reason}".strip()
+                self._log("warn", f"网关断开：close={self._last_close}")
+            self.state.status = "stopped" if self._closing else "connecting"
 
     async def _heartbeat(self, ws, interval: float) -> None:
         try:
