@@ -149,6 +149,9 @@ bash scripts/local_llm.sh            # 起一个 http://127.0.0.1:8090/v1
 - 进程外：
 
 ```bash
+# 方式零（推荐，容器/云主机）：挂到 supervisor，进程挂了自动拉起
+sudo bash scripts/install-supervisor.sh
+
 # 方式一：脚本守护（掉进程就重开）
 nohup scripts/keepalive.sh &
 
@@ -159,6 +162,9 @@ systemctl --user daemon-reload
 systemctl --user enable --now qq-ai-assistant
 loginctl enable-linger $USER
 ```
+
+> 云主机会重启，重启后没人拉起就是「离线」。所以推荐上面的 supervisor 方式：
+> 开机自启 + 崩溃重拉，本机模型也由 keepalive 一起带起来。
 
 ## 记忆是怎么存的
 

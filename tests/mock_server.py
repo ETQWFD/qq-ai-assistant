@@ -131,7 +131,7 @@ async def completions(request: web.Request) -> web.Response:
             "model": body.get("model", "mock-model"),
         })
 
-    if "硬性约束" in str(system):
+    if ("【怎么说话】" in str(system)) or ("硬性约束" in str(system)):
         STATE["persona_seen"] += 1
     user = str(user)
     if "加班" in user:

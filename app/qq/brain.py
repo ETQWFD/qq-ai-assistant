@@ -263,6 +263,10 @@ class Brain:
         memory_ctx = self._memory_context(sid) if sid else ""
         llm = LLMClient(cfg.ai, cfg.persona)
         started = time.perf_counter()
+        quick = self._quick_answer(text)
+        if quick:
+            await self._after_reply(target, text, quick, cfg, sid, session_key)
+            return
         try:
             result = await llm.chat(text, history=history, images=vision_images,
                                     memory_context=memory_ctx)
@@ -325,6 +329,46 @@ class Brain:
                 await self.after_reply(target)
             except Exception:
                 pass
+
+
+    # ------------------------------------------------------------------ #
+    # 一些必须答对的小事：时间、能力、笑话、夸人
+    # ------------------------------------------------------------------ #
+    _JOKES = [
+        "同事问我为什么天天带饭，我说省钱。他说省钱干嘛，我说攒钱买个大点的饭盒。",
+        "我妈让我把冰箱里的鱼拿出来解冻，我拿出来放桌上了。她说要泡水里，我说它已经在水里了啊——鱼缸里。",
+        "老板说公司是家，我信了，于是我把加班费当家用要了。",
+        "健身房教练问我目标是什么，我说想瘦。他说那你怎么还来练？我说我练的是意志力。",
+        "朋友说他有选择困难症，我说那你选一个吧，他说好，然后选了三个小时。",
+        "我跟我家猫讲道理，它听完看了我一眼，把我的水杯推下了桌。我觉得它听懂了。",
+        "有人问我为什么不谈恋爱，我说我在等一个不用我解释的人，然后我单身到了现在。",
+    ]
+    _PRAISE = [
+        "你今天能把这一天过完，就已经很厉害了。真的，不是场面话。",
+        "你身上有种劲儿，平时看不出来，一到要紧时候就冒头。",
+        "你说话挺让人舒服的，不端着，也不敷衍。",
+        "别老觉得自己不够好，你已经在很多人做不到的地方坚持着了。",
+    ]
+
+    def _quick_answer(self, text: str) -> str:
+        from datetime import datetime
+        t = (text or "").strip()
+        if not t or len(t) > 40:
+            return ""
+        now = datetime.now()
+        week = "一二三四五六日"[now.weekday()]
+        if re.search(r"(几号|几月几|今天.{0,4}(日期|星期|周几)|星期几|周几)", t) and not re.search(r"(你|他|她)", t):
+            return f"今天 {now.month} 月 {now.day} 日，星期{week}。"
+        if re.search(r"(几点|现在.{0,2}(时间|钟)|什么时间)", t):
+            return f"现在 {now.hour:02d}:{now.minute:02d}，北京时间。"
+        if re.search(r"(你会(什么|干嘛|干啥|做什么)|能干什么|有什么功能|会些什么)", t):
+            return ("我会陪你聊天、记着你说过的事，也能发图片、短视频、表情包和语音。"
+                    "写代码做表格这类活儿我干不了，只开了聊天模式。")
+        if "笑话" in t and re.search(r"(讲|说|来|给我)", t):
+            return random.choice(self._JOKES)
+        if re.search(r"(夸夸我|夸我|表扬我)", t):
+            return random.choice(self._PRAISE)
+        return ""
 
     # ------------------------------------------------------------------ #
     # 媒体

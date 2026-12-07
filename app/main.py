@@ -28,7 +28,7 @@ from .qq.brain import Brain
 from .qq.official import OfficialBot, probe_official
 from .qq.onebot import OneBotClient, probe
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 PLUGIN_ID = "qq-ai-assistant"
 UI_DIR = ROOT / "ui"
 
