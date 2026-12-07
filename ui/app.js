@@ -53,6 +53,7 @@ const PAGE_META = {
   persona: ["人物性格", "决定 TA 在 QQ 里怎么说话"],
   capability: ["消息能力", "语音、图片与表情包"],
   memory: ["记忆", "对话摘要与长期记忆点"],
+  proactive: ["主动找你", "刷到好玩的就发你，闲着也会来一句"],
   logs: ["运行日志", "实时输出，敏感信息已脱敏"],
   about: ["关于", "插件信息与使用说明"],
 };
@@ -68,6 +69,7 @@ function goto(page) {
   if (location.hash !== `#${page}`) history.replaceState(null, "", `#${page}`);
   if (page === "logs") renderLogs();
   if (page === "memory") loadMemory();
+  if (page === "proactive") loadProactive();
 }
 
 $("#nav").addEventListener("click", (e) => {
@@ -597,6 +599,90 @@ $(".log-tools").addEventListener("click", (e) => {
   $$("#terminal .line").forEach((line) => {
     line.style.display = state.logLevel === "all" || line.dataset.level === state.logLevel ? "" : "none";
   });
+});
+
+/* ------------------------------ 主动找你 ------------------------------ */
+let proLoaded = false;
+
+async function loadProactive() {
+  const [data, share] = await Promise.all([api("/api/proactive"), api("/api/share")]);
+  const c = data.config || {};
+  proLoaded = true;
+  $("#p-enabled").checked = !!c.enabled;
+  $("#p-video").checked = c.share_videos !== false;
+  $("#p-image").checked = c.share_images !== false;
+  $("#p-gen").checked = c.generate_when_empty !== false;
+  $("#p-interval").value = c.interval_min ?? 180;
+  $("#p-daily").value = c.daily_max ?? 4;
+  $("#p-quiet-start").value = c.quiet_start ?? "00:00";
+  $("#p-quiet-end").value = c.quiet_end ?? "07:30";
+  $("#p-target").value = c.target || "";
+  $("#p-idle").value = c.idle_ping_hours ?? 6;
+  const st = data.status || {};
+  $("#pro-badge").textContent = c.enabled ? "已开启" : "未开启";
+  $("#pro-badge").className = "badge" + (c.enabled ? " ok" : "");
+  const next = st.next_at ? new Date(st.next_at * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "—";
+  $("#p-status").textContent = `今天 ${st.today ?? 0} 条 · 队列 ${st.queue ?? 0}${st.pending ? ` · 待补发 ${st.pending}` : ""} · 下次 ${next}`;
+  renderShare(share.items || []);
+}
+
+function renderShare(items) {
+  $("#share-count").textContent = `${items.length} 条`;
+  const box = $("#share-list");
+  if (!items.length) {
+    box.innerHTML = `<div class="empty">分享库还是空的，加一条试试。</div>`;
+    return;
+  }
+  box.innerHTML = items.map((it) => `
+    <div class="share-item">
+      <span class="tag ${it.sent_at ? "done" : ""}">${it.kind === "video" ? "视频" : it.kind === "image" ? "图片" : "文字"}</span>
+      <div class="share-body">
+        <b>${esc(it.title || it.url || it.path || "(未命名)")}</b>
+        <span>${esc(it.note || "")}${it.sent_at ? " · 已发送" : " · 待发送"}</span>
+      </div>
+      <button class="btn ghost sm" data-del="${it.id}">删除</button>
+    </div>`).join("");
+  box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+    await api(`/api/share/${b.dataset.del}`, { method: "DELETE" });
+    loadProactive();
+  }));
+}
+
+$("#p-save").addEventListener("click", async () => {
+  const body = {
+    enabled: $("#p-enabled").checked,
+    share_videos: $("#p-video").checked,
+    share_images: $("#p-image").checked,
+    generate_when_empty: $("#p-gen").checked,
+    interval_min: Number($("#p-interval").value || 180),
+    daily_max: Number($("#p-daily").value || 4),
+    quiet_start: $("#p-quiet-start").value.trim() || "00:00",
+    quiet_end: $("#p-quiet-end").value.trim() || "07:30",
+    target: $("#p-target").value.trim(),
+    idle_ping_hours: Number($("#p-idle").value || 0),
+  };
+  const data = await api("/api/proactive", { method: "POST", body });
+  state.cfg = state.cfg || {}; state.cfg.proactive = data.config;
+  toast("主动分享设置已保存");
+  loadProactive();
+});
+
+$("#p-fire").addEventListener("click", async () => {
+  toast("正在准备一条…");
+  const res = await api("/api/proactive/fire", { method: "POST", body: {} });
+  toast(res.ok ? "发出去了" : (res.message || "没发出去"), !res.ok);
+  loadProactive();
+});
+
+$("#s-add").addEventListener("click", async () => {
+  await api("/api/share", { method: "POST", body: {
+    kind: $("#s-kind").value, title: $("#s-title").value.trim(),
+    url: $("#s-url").value.trim(), path: $("#s-path").value.trim(),
+    note: $("#s-note").value.trim(),
+  }});
+  ["#s-title", "#s-url", "#s-path", "#s-note"].forEach((k) => { $(k).value = ""; });
+  toast("已加进分享库");
+  loadProactive();
 });
 
 /* ------------------------------ 状态 ------------------------------ */

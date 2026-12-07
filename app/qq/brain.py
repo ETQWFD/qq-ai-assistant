@@ -7,12 +7,14 @@ import re
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..config import store
 from ..llm import LLMClient, LLMError
 from ..media import StickerLibrary, TTSEngine, file_to_base64_uri, image_to_data_uri
 from ..media_lib import ImageGenerator, MediaLibrary, to_base64_uri
+from ..creator import image_to_video, make_sticker, mood_of
 from ..memory import memory
 from .onebot import OneBotClient
 
@@ -97,6 +99,7 @@ class Brain:
         self._seen: OrderedDict[str, float] = OrderedDict()
         self.tts = TTSEngine()
         self.client: OneBotClient | None = None
+        self.after_reply = None
 
     def attach(self, client: OneBotClient) -> None:
         self.client = client
@@ -289,7 +292,11 @@ class Brain:
             return
 
         if cfg.capability.sticker_reply and not images and self._should_sticker(text):
-            sticker = StickerLibrary(cfg.capability.sticker_dir).pick()
+            sticker = None
+            if cfg.capability.sticker_generate and random.random() < 0.45:
+                sticker = await asyncio.to_thread(make_sticker, self._sticker_text(text), mood_of(text))
+            if not sticker:
+                sticker = StickerLibrary(cfg.capability.sticker_dir).pick()
             if sticker:
                 await self._safe_send(target, [{"type": "image", "data": {"file": file_to_base64_uri(sticker)}}])
                 self.log("info", f"顺手发了个表情包：{sticker.name}")
@@ -304,6 +311,13 @@ class Brain:
         if sid and cfg.memory.enabled and memory.count(sid) >= max(6, cfg.memory.summarize_after):
             asyncio.create_task(self._summarize(sid, cfg))
 
+        # 官方机器人不能主动发消息：把排队的分享带出去
+        if getattr(self, "after_reply", None):
+            try:
+                await self.after_reply(target)
+            except Exception:
+                pass
+
     # ------------------------------------------------------------------ #
     # 媒体
     # ------------------------------------------------------------------ #
@@ -313,8 +327,23 @@ class Brain:
             path = lib.pick("video")
             if path:
                 await self._send_video(target, path)
-            else:
-                self.log("warn", "视频库为空，跳过视频发送")
+                return
+            # 视频库空了就自己做一个：AI 画一张 → 运镜成 4 秒
+            gen = ImageGenerator(cfg.image_gen)
+            still = None
+            if gen.ready:
+                still, err = await gen.generate("一张适合做短视频封面的插画，竖构图")
+                if not still:
+                    self.log("warn", f"视频素材画图失败：{err}")
+            if still is None:
+                still = lib.pick("image")
+            if still:
+                clip = await asyncio.to_thread(image_to_video, Path(still))
+                if clip:
+                    await self._send_video(target, clip)
+                    self.log("ok", "视频库为空，已用图片运镜现做一段")
+                    return
+            self.log("warn", "做不出视频，跳过")
             return
         if not cfg.media.send_image:
             return
@@ -501,6 +530,14 @@ class Brain:
     @staticmethod
     def _roll(percent: int) -> bool:
         return random.randint(1, 100) <= max(0, min(100, percent))
+
+    @staticmethod
+    def _sticker_text(text: str) -> str:
+        for key, tpl in (("累", "累瘫了"), ("加班", "又加班"), ("哈哈", "哈哈哈"), ("笑死", "笑死"),
+                         ("无语", "无语"), ("离谱", "离谱"), ("好耶", "好耶"), ("谢谢", "谢谢你")):
+            if key in text:
+                return tpl
+        return "在呢"
 
     @staticmethod
     def _should_sticker(text: str) -> bool:

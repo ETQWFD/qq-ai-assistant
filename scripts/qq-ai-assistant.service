@@ -1,0 +1,20 @@
+# systemd 用户服务：开机自启 + 挂了自动重启
+# 安装：
+#   mkdir -p ~/.config/systemd/user
+#   cp scripts/qq-ai-assistant.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now qq-ai-assistant
+#   loginctl enable-linger $USER     # 不登录也常驻
+[Unit]
+Description=QQ AI Assistant (local panel on 127.0.0.1:45348)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/qq-ai-assistant
+ExecStart=/usr/bin/env python3 run.py --no-browser
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

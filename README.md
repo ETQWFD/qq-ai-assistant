@@ -19,7 +19,10 @@
 - **模式**：只有普通聊天模式。工作模式在代码层锁死（`mode="chat"` / `work_mode_enabled=False`），
   AI 会自己拒绝开发、写作、做表这类任务。
 - **记忆**：对话、摘要、长期记忆点落在本机 `data/memory.db`（SQLite），重启、重启电脑都不会丢。
-- **媒体**：语音回复（edge-tts → wav）、图片理解、图片/视频发送、AI 画图、表情包、长消息分条。
+- **媒体**：语音回复（edge-tts → wav）、图片理解、图片/视频发送、AI 画图、表情包、长消息分条；
+  没有素材时会**自己生成**：画一张 / 把图运镜成短视频 / 画一张表情包。
+- **24 小时在线**：通道掉了 30 秒内自动拉回来，配合 `scripts/keepalive.sh` 或 systemd 可以开机常驻。
+- **主动找你**：闲着的时候从分享库挑点东西发你；没素材就现画一张、做一段；太久没说话会来一句。
 - **账号**：密码 / API Key 用 Fernet 加密存本机，接口只返回掩码，日志不打印明文。
 
 > 支持两种通道：**QQ 开放平台官方机器人**（AppID/AppSecret）与**自建协议端**（OneBot v11 / NapCat）。
@@ -37,6 +40,10 @@
 | 消息能力（媒体库 + 画图） | 记忆（摘要 + 记忆点） |
 | --- | --- |
 | ![能力](docs/screenshots/0-capability.png) | ![记忆](docs/screenshots/0-memory.png) |
+
+| 主动找你（分享库 + 定时） |
+| --- |
+| ![主动](docs/screenshots/0-proactive.png) |
 
 运行日志会记录收消息、语音、图片、视频、画图的每一步，敏感信息脱敏：
 
@@ -93,6 +100,48 @@ Ubuntu `sudo apt install ffmpeg`。没有也能跑，只是语音会自动降级
 4. 面板「接入方式」选 **自建协议端**，填 QQ 号、`ws://127.0.0.1:3001` →「保存并连接」。
 
 也可以在面板里选「账号密码」，密码会加密存本机；QQ 风控较严的号可能弹滑块，那就改扫码。
+
+## 主动找你
+
+「主动找你」页可以开一个轻量的主动分享：
+
+| 设置 | 说明 |
+| --- | --- |
+| 平均间隔 / 每天最多 | 180 分钟一次、每天最多 4 条，带随机抖动，不会像定时播报 |
+| 免打扰 | 默认 00:00–07:30 不打扰 |
+| 分享视频 / 图片 | 决定从分享库挑哪类 |
+| 没素材时自己生成 | AI 画一张 → 可选运镜成 4 秒视频 → 表情包兜底 |
+| 多久没说话来一句 | 默认 6 小时，0 关闭 |
+
+「分享库」里可以放三类东西：视频、图片、文字/链接。填 `path` 会直接发文件，只填 `url` 就发链接加一句点评。
+
+> 官方机器人不允许主动消息（必须被动回复）。这时插件会把内容**排队**，等你下次说话时跟着回复一起发出去；
+> 换成真号（OneBot / NapCat）之后就是真正的主动推送了。
+
+## 自己生成图、视频、表情包
+
+- **AI 画图**：说「画一只橘猫」，走 OpenAI 兼容 `/images/generations`，画好直接发。
+- **自己做的视频**：视频库为空时，先画一张（或拿图库的图），再用 ffmpeg `zoompan` 做 4 秒竖版 mp4 发出去；
+  面板「消息能力」或 `/api/creator/video` 也能手动生成。
+- **自己做的表情包**：命中笑点/累了/无语这些情绪时，用 PIL 现画一张带梗文字的小图（渐变底 + emoji + 文案），
+  存在 `data/stickers_generated/`，比固定表情包更贴身。
+
+## 24 小时在线
+
+- 进程内有看门狗：每 30 秒检查通道，掉了自动重连（面板「运行状态」里能看到重连次数增长）。
+- 进程外：
+
+```bash
+# 方式一：脚本守护（掉进程就重开）
+nohup scripts/keepalive.sh &
+
+# 方式二：systemd 用户服务（开机自启 + 崩溃重启）
+mkdir -p ~/.config/systemd/user
+cp scripts/qq-ai-assistant.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now qq-ai-assistant
+loginctl enable-linger $USER
+```
 
 ## 记忆是怎么存的
 
@@ -161,6 +210,8 @@ app/
   qq/onebot.py   OneBot v11 客户端（收发、重连、握手预检）
   qq/official.py QQ 开放平台官方机器人（token、网关、被动回复、富媒体上传）
   qq/brain.py    准入、主人绑定、记忆、意图、分段、语音/图片/视频发送
+  proactive.py   主动分享：分享库、免打扰、每日上限、被动排队补发
+  creator.py     自带创作：PIL 表情包、ffmpeg 图片运镜成视频
 ui/              设置面板（原生 HTML/CSS/JS，无构建步骤）
 tests/           假协议端 + 假开放平台 + 假模型；24 + 25 项端到端断言
 data/            config.json / memory.db / 素材 / 日志（密钥不入库）
@@ -184,6 +235,14 @@ python tests/test_e2e.py             # 终端 C：24 项断言
 ```
 
 ```
+# 主动分享 + 自带生成（16 项）
+python tests/test_proactive.py
+
+PASS  主动分享设置 / 分享库入库 / 手动触发 / 带链接发出 / 发给指定的人 / 已发标记
+PASS  空库主动打招呼 / 自带表情包 / 自带视频（4.0s）/ 删除 / 看门狗 30s 内自动拉回在线
+
+16/16 项通过
+
 # 官方机器人（25 项）
 python tests/mock_official.py        # 假开放平台 :18081
 python tests/test_official.py

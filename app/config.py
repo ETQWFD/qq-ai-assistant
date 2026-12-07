@@ -150,6 +150,7 @@ class CapabilityConfig(BaseModel):
     voice_probability: int = 40
     image_understand: bool = True
     sticker_reply: bool = True
+    sticker_generate: bool = True    # 没有合适表情包时自己画一张
     sticker_dir: str = "data/stickers"
     split_long: bool = True
     max_bubble_chars: int = 180
@@ -181,6 +182,21 @@ class MemoryConfig(BaseModel):
     auto_facts: bool = True       # 自动从对话里挑出值得长期记住的点
 
 
+class ProactiveConfig(BaseModel):
+    """主动找你：定时分享刷到的好东西，或隔久了来一句问候。"""
+
+    enabled: bool = False
+    target: str = ""              # 分享给谁：QQ 号 / openid；留空则用白名单第一个或主人
+    interval_min: int = 180       # 平均多久来一次
+    daily_max: int = 4            # 每天最多几条
+    quiet_start: str = "00:00"    # 免打扰开始
+    quiet_end: str = "07:30"      # 免打扰结束
+    share_videos: bool = True
+    share_images: bool = True
+    generate_when_empty: bool = True   # 没素材时自己生成图/视频/表情包
+    idle_ping_hours: int = 6      # 用户多久没说话就来一句（0 = 关闭）
+
+
 class AppConfig(BaseModel):
     version: int = 1
     qq: QQConfig = Field(default_factory=QQConfig)
@@ -190,6 +206,7 @@ class AppConfig(BaseModel):
     image_gen: ImageGenConfig = Field(default_factory=ImageGenConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
     # 产品约束：本插件只提供普通聊天模式，工作模式不对外开放
     mode: Literal["chat"] = "chat"
     work_mode_enabled: bool = False
@@ -241,7 +258,8 @@ class ConfigStore:
     def update(self, patch: dict) -> AppConfig:
         """合并前端提交的片段；掩码值表示"不修改"。"""
         cfg = self.load().model_copy(deep=True)
-        for section in ("qq", "ai", "persona", "capability", "image_gen", "media", "memory"):
+        for section in ("qq", "ai", "persona", "capability", "image_gen", "media", "memory",
+                        "proactive"):
             chunk = patch.get(section)
             if not isinstance(chunk, dict):
                 continue

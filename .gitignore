@@ -13,3 +13,5 @@ build/
 data/*.tmp
 data/memory.db*
 data/media/generated/
+data/share.json
+data/stickers_generated/

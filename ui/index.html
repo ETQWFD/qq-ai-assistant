@@ -27,6 +27,7 @@
       <button class="nav-item" data-page="persona"><i>✎</i>人物性格</button>
       <button class="nav-item" data-page="capability"><i>◈</i>消息能力</button>
       <button class="nav-item" data-page="memory"><i>◍</i>记忆</button>
+      <button class="nav-item" data-page="proactive"><i>✧</i>主动找你</button>
       <button class="nav-item" data-page="logs"><i>≡</i>运行日志</button>
       <button class="nav-item" data-page="about"><i>ⓘ</i>关于</button>
     </nav>
@@ -491,6 +492,55 @@
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ---------- 主动找你 ---------- -->
+    <section class="page" id="page-proactive">
+      <div class="banner">闲着的时候会自己刷点东西，觉得合适就发给你：视频、图片，或者现画一张、做一段。</div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>主动分享</h3><p class="sub">只在普通聊天里发；免打扰时段内不会打扰你。</p></div>
+          <span class="badge" id="pro-badge">未开启</span>
+        </div>
+        <div class="switch-row">
+          <label class="switch"><input type="checkbox" id="p-enabled" /><span></span><b>开启主动分享</b></label>
+          <label class="switch"><input type="checkbox" id="p-video" /><span></span><b>分享视频</b></label>
+          <label class="switch"><input type="checkbox" id="p-image" /><span></span><b>分享图片</b></label>
+          <label class="switch"><input type="checkbox" id="p-gen" /><span></span><b>没素材时自己生成</b></label>
+        </div>
+        <div class="form-grid">
+          <label class="field"><span>平均间隔（分钟）</span><input id="p-interval" inputmode="numeric" placeholder="180" /></label>
+          <label class="field"><span>每天最多几条</span><input id="p-daily" inputmode="numeric" placeholder="4" /></label>
+          <label class="field"><span>免打扰开始</span><input id="p-quiet-start" placeholder="00:00" /></label>
+          <label class="field"><span>免打扰结束</span><input id="p-quiet-end" placeholder="07:30" /></label>
+          <label class="field"><span>发给谁 <em>QQ 号 / openid，留空用主人</em></span><input id="p-target" placeholder="留空 = 绑定的主人" /></label>
+          <label class="field"><span>多久没说话来一句（小时，0 关闭）</span><input id="p-idle" inputmode="numeric" placeholder="6" /></label>
+        </div>
+        <div class="row-actions">
+          <button class="btn" id="p-save">保存设置</button>
+          <button class="btn primary" id="p-fire">现在就发一条</button>
+          <span class="hint" id="p-status">今天 0 条 · 队列 0 · 下次 —</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>分享库</h3><p class="sub">刷到的好东西先丢这里；文字链接、图片路径、视频路径都行。</p></div>
+          <span class="badge" id="share-count">0 条</span>
+        </div>
+        <div class="form-grid">
+          <label class="field"><span>类型</span>
+            <select id="s-kind"><option value="video">视频</option><option value="image">图片</option><option value="text">文字/链接</option></select>
+          </label>
+          <label class="field"><span>标题 <em>可选</em></span><input id="s-title" placeholder="例如：拍得很干净的一段街景" /></label>
+          <label class="field span2"><span>链接 <em>可选</em></span><input id="s-url" placeholder="https://..." /></label>
+          <label class="field span2"><span>本地文件路径 <em>可选，填了就直接发文件</em></span><input id="s-path" placeholder="data/media/videos/xxx.mp4" /></label>
+          <label class="field span2"><span>想说的话 <em>可选</em></span><input id="s-note" placeholder="一句话点评，会一起发出去" /></label>
+        </div>
+        <div class="row-actions"><button class="btn" id="s-add">加进分享库</button></div>
+        <div class="share-list" id="share-list"></div>
       </div>
     </section>
 

@@ -21,12 +21,14 @@ from .llm import LLMClient, LLMError
 from .media import StickerLibrary, TTSEngine
 from .media_lib import ImageGenerator, MediaLibrary
 from .memory import memory
+from .creator import image_to_video, make_sticker, mood_of
 from .persona import PRESETS, preview_reply
+from .proactive import ProactiveEngine
 from .qq.brain import Brain
 from .qq.official import OfficialBot, probe_official
 from .qq.onebot import OneBotClient, probe
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 PLUGIN_ID = "qq-ai-assistant"
 UI_DIR = ROOT / "ui"
 
@@ -108,6 +110,8 @@ class Supervisor:
                     on_log=log,
                 )
             brain.attach(client)
+            if engine is not None:
+                brain.after_reply = engine.flush_pending
             self.brain, self.client = brain, client
             await client.start()
             self.started_at = time.time()
@@ -157,11 +161,29 @@ class Supervisor:
 
 
 sup = Supervisor()
+engine: ProactiveEngine | None = None
+
+
+async def _health_loop() -> None:
+    """24 小时在线：通道掉了就自己拉起来，不需要人守着。"""
+    while True:
+        try:
+            cfg = store.load()
+            if cfg.qq.auto_connect and not sup.running:
+                log("info", "检测到通道不在线，自动重连")
+                await sup.start()
+        except Exception as exc:
+            log("warn", f"自动重连失败：{type(exc).__name__}: {exc}")
+        await asyncio.sleep(30)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global engine
     cfg = store.load()
+    engine = ProactiveEngine(sup, log)
+    engine.start()
+    health = asyncio.create_task(_health_loop(), name="health")
     log("info", f"QQ AI 助手 v{VERSION} 已就绪（设置面板 http://127.0.0.1:45348）")
     ready = ((cfg.qq.platform == "official" and cfg.qq.app_id and cfg.qq.app_secret) or
              (cfg.qq.platform == "onebot" and cfg.qq.ws_url and
@@ -172,6 +194,8 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             log("warn", f"自动连接失败：{exc}")
     yield
+    health.cancel()
+    await engine.stop()
     await sup.stop()
 
 
@@ -211,6 +235,9 @@ async def meta():
             "video_send": cfg.media.send_video,
             "image_gen": ImageGenerator(cfg.image_gen).ready,
             "memory": cfg.memory.enabled,
+            "sticker_generate": cfg.capability.sticker_generate,
+            "proactive": cfg.proactive.enabled,
+            "video_from_image": bool(__import__("shutil").which("ffmpeg")),
         },
     }
 
@@ -498,11 +525,15 @@ async def media_list(kind: str = "image"):
 
 @app.get("/api/media/file")
 async def media_file(kind: str, name: str):
-    if kind not in ("image", "video"):
-        raise HTTPException(422, "kind 只能是 image 或 video")
+    if kind not in ("image", "video", "sticker"):
+        raise HTTPException(422, "kind 只能是 image / video / sticker")
     cfg = store.load()
-    lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
-    target = lib._folder(kind) / Path(name).name
+    if kind == "sticker":
+        from .creator import STICKER_DIR
+        target = STICKER_DIR / Path(name).name
+    else:
+        lib = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir)
+        target = lib._folder(kind) / Path(name).name
     if not target.exists() or not target.is_file():
         raise HTTPException(404, "素材不存在")
     return FileResponse(target)
@@ -550,3 +581,106 @@ async def media_test_gen():
         return {"ok": False, "message": err[:200]}
     rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
     return {"ok": True, "file": str(rel), "size_kb": round(path.stat().st_size / 1024, 1)}
+
+
+# --------------------------------------------------------------------------- #
+# 主动找你 & 自带创作
+# --------------------------------------------------------------------------- #
+@app.get("/api/proactive")
+async def proactive_status():
+    cfg = store.load()
+    return {"ok": True, "config": cfg.proactive.model_dump(),
+            "status": engine.status() if engine else {}}
+
+
+@app.post("/api/proactive")
+async def proactive_update(request: Request):
+    patch = await request.json()
+    cfg = store.update({"proactive": patch})
+    if engine:
+        engine._next_at = 0.0
+    log("info", "主动分享设置已更新")
+    return {"ok": True, "config": cfg.proactive.model_dump(), "status": engine.status() if engine else {}}
+
+
+@app.post("/api/proactive/fire")
+async def proactive_fire():
+    if engine is None:
+        raise HTTPException(400, "主动分享未初始化")
+    res = await engine.fire("手动触发")
+    return res
+
+
+@app.get("/api/share")
+async def share_list():
+    if engine is None:
+        raise HTTPException(400, "未初始化")
+    items = sorted(engine.store.items(), key=lambda x: x["added_at"], reverse=True)
+    return {"ok": True, "items": items}
+
+
+@app.post("/api/share")
+async def share_add(request: Request):
+    body = await request.json()
+    if engine is None:
+        raise HTTPException(400, "未初始化")
+    kind = body.get("kind") or "text"
+    if kind not in ("video", "image", "text"):
+        raise HTTPException(422, "kind 只能是 video / image / text")
+    item = engine.store.add(kind, title=body.get("title", ""), url=body.get("url", ""),
+                            path=body.get("path", ""), note=body.get("note", ""))
+    return {"ok": True, "item": item}
+
+
+@app.delete("/api/share/{item_id}")
+async def share_delete(item_id: str):
+    if engine is None or not engine.store.delete(item_id):
+        raise HTTPException(404, "没有这条")
+    return {"ok": True}
+
+
+@app.post("/api/creator/sticker")
+async def creator_sticker(request: Request):
+    body = await request.json()
+    text = (body.get("text") or "在呢").strip()
+    mood = body.get("mood") or mood_of(text)
+    path = await asyncio.to_thread(make_sticker, text, mood)
+    if not path:
+        raise HTTPException(500, "表情生成失败（缺少 Pillow）")
+    return {"ok": True, "path": str(path), "url": f"/api/media/file?kind=sticker&name={path.name}"}
+
+
+@app.post("/api/creator/video")
+async def creator_video(request: Request):
+    """用自带能力做个短视频：优先 AI 画一张再运镜，否则拿图库的图。"""
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        pass
+    cfg = store.load()
+    prompt = (body.get("prompt") or "").strip()
+    image_path: Path | None = None
+    source = ""
+    if body.get("image"):
+        candidate = Path(str(body["image"]))
+        if candidate.exists():
+            image_path, source = candidate, "给定图片"
+    if image_path is None:
+        gen = ImageGenerator(cfg.image_gen)
+        if prompt and gen.ready:
+            image_path, err = await gen.generate(prompt)
+            source = "AI 画图"
+            if not image_path:
+                log("warn", f"视频素材画图失败：{err}")
+    if image_path is None:
+        image_path = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir).pick("image")
+        source = "图库"
+    if image_path is None:
+        raise HTTPException(400, "没有可用图片，先往媒体库放一张或配置 AI 画图")
+    clip = await asyncio.to_thread(image_to_video, Path(image_path))
+    if not clip:
+        raise HTTPException(500, "视频合成失败（需要 ffmpeg）")
+    log("ok", f"自带视频已生成（{source}）")
+    return {"ok": True, "path": str(clip), "source": source,
+            "url": f"/api/media/file?kind=video&name={clip.name}"}
