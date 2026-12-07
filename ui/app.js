@@ -92,10 +92,26 @@ const FIELDS = {
   genKey: "#f-gen-key", genSize: "#f-gen-size",
   memEnabled: "#f-mem-enabled", memFacts: "#f-mem-facts",
   memSum: "#f-mem-sum", memCtx: "#f-mem-ctx",
+  appid: "#f-appid", appsecret: "#f-appsecret",
+  ownerOnly: "#f-owner-only", sandbox: "#f-sandbox",
 };
 
 function fillForm(cfg) {
   const qq = cfg.qq, ai = cfg.ai, p = cfg.persona, cap = cfg.capability;
+  state.platform = qq.platform || "onebot";
+  document.body.dataset.platform = state.platform;
+  $$("#platform-tabs .tab").forEach((t) => t.classList.toggle("active", t.dataset.platform === state.platform));
+  $("#platform-badge").textContent = state.platform === "official"
+    ? (qq.app_id ? `官方 ${qq.app_id}` : "官方机器人")
+    : (qq.account ? `协议端 ${qq.account}` : "自建协议端");
+  $("#platform-badge").className = "badge" + ((state.platform === "official" ? qq.app_id : qq.account) ? " ok" : "");
+  $(FIELDS.appid).value = qq.app_id || "";
+  $(FIELDS.appsecret).value = "";
+  $(FIELDS.appsecret).placeholder = qq.has_app_secret ? "已加密保存（••••），留空不改" : "开放平台 AppSecret";
+  $(FIELDS.ownerOnly).checked = qq.owner_only !== false;
+  $(FIELDS.sandbox).checked = !!qq.sandbox;
+  renderPair(qq, state.status || {});
+
   $(FIELDS.account).value = qq.account || "";
   $(FIELDS.protocol).value = qq.protocol || "napcat";
   $(FIELDS.ws).value = qq.ws_url || "";
@@ -164,7 +180,7 @@ function fillForm(cfg) {
 function updateBadges() {
   const cfg = state.cfg;
   if (!cfg) return;
-  const acc = cfg.qq.account;
+  const acc = cfg.qq.platform === "official" ? cfg.qq.app_id : cfg.qq.account;
   $("#account-badge").textContent = acc ? `已配置 ${acc}` : "未配置";
   $("#account-badge").className = "badge" + (acc ? " ok" : "");
   const hasKey = cfg.ai.has_api_key && cfg.ai.model;
@@ -187,6 +203,10 @@ function updateHero() {
 
 function collect() {
   const qq = {
+    platform: state.platform || "onebot",
+    app_id: $(FIELDS.appid).value.trim(),
+    owner_only: $(FIELDS.ownerOnly).checked,
+    sandbox: $(FIELDS.sandbox).checked,
     account: $(FIELDS.account).value.trim(),
     protocol: $(FIELDS.protocol).value,
     ws_url: $(FIELDS.ws).value.trim(),
@@ -202,6 +222,8 @@ function collect() {
   if (pwd) qq.password = pwd;
   const token = $(FIELDS.token).value;
   if (token) qq.access_token = token;
+  const secret = $(FIELDS.appsecret).value;
+  if (secret) qq.app_secret = secret;
 
   const ai = {
     base_url: $(FIELDS.base).value.trim(),
@@ -255,6 +277,41 @@ function collect() {
   };
   return { qq, ai, persona, capability, image_gen, media, memory };
 }
+
+/* ------------------------------ 接入方式 ------------------------------ */
+function setPlatform(platform) {
+  state.platform = platform;
+  document.body.dataset.platform = platform;
+  $$("#platform-tabs .tab").forEach((t) => t.classList.toggle("active", t.dataset.platform === platform));
+  $("#platform-badge").textContent = platform === "official" ? "官方机器人" : "自建协议端";
+}
+$("#platform-tabs").addEventListener("click", (e) => {
+  const tab = e.target.closest(".tab");
+  if (tab) setPlatform(tab.dataset.platform);
+});
+$("#toggle-secret").addEventListener("click", () => {
+  const input = $(FIELDS.appsecret);
+  input.type = input.type === "password" ? "text" : "password";
+});
+
+function renderPair(qq, st) {
+  const owner = qq.owner_id || st.owner_id || "";
+  const code = qq.pair_code || st.pair_code || "";
+  $("#pair-state").textContent = owner ? `已绑定 ${owner.slice(0, 6)}…` : "未绑定";
+  $("#pair-tip").hidden = !!owner;
+  $("#pair-code").textContent = code || "—";
+  $("#pair-box").hidden = (qq.platform || state.platform) !== "official";
+}
+$("#btn-pair").addEventListener("click", async () => {
+  const owner = state.cfg?.qq?.owner_id;
+  const data = await api("/api/qq/pair", { method: "POST", body: owner ? { unbind: true } : {} });
+  if (state.cfg?.qq) {
+    state.cfg.qq.owner_id = data.owner_id;
+    state.cfg.qq.pair_code = data.pair_code;
+    renderPair(state.cfg.qq, state.status || {});
+  }
+  toast(owner ? "已解绑，新的配对码已生成" : "配对码已生成");
+});
 
 /* ------------------------------ 登录方式 ------------------------------ */
 function setLoginTab(mode) {
@@ -558,7 +615,10 @@ function renderStatus(st) {
   text.textContent = label;
   $("#btn-toggle-run").textContent = st.running ? "停止" : "启动";
 
-  $("#k-ws").textContent = st.ws_url || "—";
+  $("#k-ws").textContent = st.platform === "official"
+    ? `官方机器人 · ${st.app_id || "未填 AppID"}`
+    : (st.ws_url || "—");
+  if (state.cfg?.qq) renderPair(state.cfg.qq, st);
   $("#k-account").textContent = st.self_id || st.account || "—";
   $("#k-nick").textContent = st.nickname || "—";
   $("#k-reconnect").textContent = st.reconnects ?? 0;

@@ -9,6 +9,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,9 +23,10 @@ from .media_lib import ImageGenerator, MediaLibrary
 from .memory import memory
 from .persona import PRESETS, preview_reply
 from .qq.brain import Brain
+from .qq.official import OfficialBot, probe_official
 from .qq.onebot import OneBotClient, probe
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PLUGIN_ID = "qq-ai-assistant"
 UI_DIR = ROOT / "ui"
 
@@ -49,12 +51,25 @@ logging.getLogger("qqassistant").addHandler(_file_handler)
 logging.getLogger("qqassistant").setLevel(logging.INFO)
 
 
+def _ensure_pair_code(cfg) -> str:
+    """官方机器人「只跟自己聊」：没有绑定对象时生成 6 位配对码，面板可见。"""
+    if not cfg.qq.owner_only or cfg.qq.owner_id:
+        return cfg.qq.pair_code
+    if cfg.qq.pair_code:
+        return cfg.qq.pair_code
+    import secrets as _secrets
+    code = f"{_secrets.randbelow(900000) + 100000}"
+    store.update({"qq": {"pair_code": code}})
+    log("info", f"已生成配对码 {code}，在 QQ 私聊里发这 6 位数字即可绑定主人")
+    return code
+
+
 class Supervisor:
-    """机器人实例：Brain + OneBotClient，可热重启。"""
+    """机器人实例：Brain + 通道（OneBot 协议端 / QQ 官方机器人），可热重启。"""
 
     def __init__(self) -> None:
         self.brain: Brain | None = None
-        self.client: OneBotClient | None = None
+        self.client: Any = None
         self.started_at: float = 0.0
         self._carry = None
         self._lock = asyncio.Lock()
@@ -68,16 +83,30 @@ class Supervisor:
             if self.running:
                 return self.status()
             cfg = store.load()
-            if not cfg.qq.ws_url:
-                raise HTTPException(400, "请先填写协议端地址")
             brain = Brain(log, previous=self._carry)
-            client = OneBotClient(
-                ws_url=cfg.qq.ws_url,
-                http_url=cfg.qq.http_url,
-                access_token=cfg.qq.access_token,
-                on_event=brain.handle,
-                on_log=log,
-            )
+            if cfg.qq.platform == "official":
+                if not cfg.qq.app_id or not cfg.qq.app_secret:
+                    raise HTTPException(400, "请先填写官方机器人的 AppID 与 AppSecret")
+                _ensure_pair_code(cfg)
+                client = OfficialBot(
+                    app_id=cfg.qq.app_id,
+                    app_secret=cfg.qq.app_secret,
+                    api_base=cfg.qq.api_base,
+                    token_url=cfg.qq.token_url,
+                    sandbox=cfg.qq.sandbox,
+                    on_event=brain.handle,
+                    on_log=log,
+                )
+            else:
+                if not cfg.qq.ws_url:
+                    raise HTTPException(400, "请先填写协议端地址")
+                client = OneBotClient(
+                    ws_url=cfg.qq.ws_url,
+                    http_url=cfg.qq.http_url,
+                    access_token=cfg.qq.access_token,
+                    on_event=brain.handle,
+                    on_log=log,
+                )
             brain.attach(client)
             self.brain, self.client = brain, client
             await client.start()
@@ -116,6 +145,10 @@ class Supervisor:
             "events_received": st.events_received if st else 0,
             "ws_url": cfg.qq.ws_url,
             "account": cfg.qq.account,
+            "platform": cfg.qq.platform,
+            "app_id": cfg.qq.app_id,
+            "owner_id": cfg.qq.owner_id,
+            "pair_code": cfg.qq.pair_code if cfg.qq.platform == "official" else "",
             "mode": "chat",
             "work_mode_enabled": False,
             "stats": self.brain.stats.snapshot() if self.brain else {},
@@ -130,7 +163,10 @@ sup = Supervisor()
 async def lifespan(app: FastAPI):
     cfg = store.load()
     log("info", f"QQ AI 助手 v{VERSION} 已就绪（设置面板 http://127.0.0.1:45348）")
-    if cfg.qq.auto_connect and cfg.qq.ws_url and (cfg.qq.account or cfg.qq.login_mode == "qrcode"):
+    ready = ((cfg.qq.platform == "official" and cfg.qq.app_id and cfg.qq.app_secret) or
+             (cfg.qq.platform == "onebot" and cfg.qq.ws_url and
+              (cfg.qq.account or cfg.qq.login_mode == "qrcode")))
+    if cfg.qq.auto_connect and ready:
         try:
             await sup.start()
         except Exception as exc:
@@ -161,6 +197,7 @@ async def meta():
         "plugin_id": PLUGIN_ID,
         "mode": "chat",
         "work_mode_enabled": False,
+        "platform": cfg.qq.platform,
         "personas": [{k: v for k, v in p.items() if k != "prompt"} for p in PRESETS],
         "tts": TTSEngine().status(),
         "stickers": StickerLibrary(cfg.capability.sticker_dir).count(),
@@ -199,7 +236,7 @@ async def save_config(request: Request):
 
 @app.post("/api/config/verify")
 async def verify(request: Request):
-    """设置页「确认」按钮：校验账号 → 试模型 → 试协议端，全部通过则自动上线。"""
+    """设置页「确认」按钮：校验凭据 → 试模型 → 试通道，全部通过则自动上线。"""
     patch = await request.json()
     try:
         cfg = store.update(patch)
@@ -207,22 +244,47 @@ async def verify(request: Request):
         raise HTTPException(422, str(exc))
 
     steps = []
+    channel_ok = False
 
-    # 1) 账号信息
-    account_ok = bool(cfg.qq.account) and cfg.qq.account.isdigit()
-    steps.append({
-        "name": "QQ 账号",
-        "ok": account_ok,
-        "detail": f"{cfg.qq.account}" if account_ok else "请填写 5~12 位数字 QQ 号",
-    })
-    if cfg.qq.login_mode == "password":
+    if cfg.qq.platform == "official":
         steps.append({
-            "name": "登录凭据",
-            "ok": bool(cfg.qq.password),
-            "detail": "已加密保存到本地" if cfg.qq.password else "请填写密码，或改用扫码登录",
+            "name": "AppID",
+            "ok": bool(cfg.qq.app_id),
+            "detail": cfg.qq.app_id or "请填写开放平台机器人的 AppID",
+        })
+        res = await probe_official(cfg.qq.app_id, cfg.qq.app_secret, api_base=cfg.qq.api_base,
+                                   token_url=cfg.qq.token_url, sandbox=cfg.qq.sandbox)
+        channel_ok = bool(res.get("ok"))
+        steps.append({
+            "name": "机器人凭据",
+            "ok": channel_ok,
+            "detail": (f"{res.get('nickname') or 'token 有效'} · {res.get('message', '')}"[:120]
+                       if channel_ok else res.get("message", "校验失败")),
+        })
+    else:
+        account_ok = bool(cfg.qq.account) and cfg.qq.account.isdigit()
+        steps.append({
+            "name": "QQ 账号",
+            "ok": account_ok,
+            "detail": f"{cfg.qq.account}" if account_ok else "请填写 5~12 位数字 QQ 号",
+        })
+        if cfg.qq.login_mode == "password":
+            steps.append({
+                "name": "登录凭据",
+                "ok": bool(cfg.qq.password),
+                "detail": "已加密保存到本地" if cfg.qq.password else "请填写密码，或改用扫码登录",
+            })
+        qq_res = await probe(cfg.qq.ws_url, cfg.qq.access_token)
+        channel_ok = bool(qq_res.get("ok"))
+        steps.append({
+            "name": "QQ 协议端",
+            "ok": channel_ok,
+            "detail": (f"已连通 {qq_res.get('nickname', '')} {qq_res.get('self_id', '')}".strip()
+                       if channel_ok else
+                       f"{qq_res.get('message')} · 请先启动 NapCat 并开启 WebSocket"),
         })
 
-    # 2) 模型
+    # 模型
     llm = LLMClient(cfg.ai, cfg.persona)
     model_res = await llm.test()
     steps.append({
@@ -234,23 +296,16 @@ async def verify(request: Request):
         "soft": True,
     })
 
-    # 3) 协议端
-    qq_res = await probe(cfg.qq.ws_url, cfg.qq.access_token)
-    steps.append({
-        "name": "QQ 协议端",
-        "ok": bool(qq_res.get("ok")),
-        "detail": (f"已连通 {qq_res.get('nickname', '')} {qq_res.get('self_id', '')}".strip()
-                   if qq_res.get("ok") else
-                   f"{qq_res.get('message')} · 请先启动 NapCat 并开启 WebSocket"),
-    })
-
-    hard_ok = all(s["ok"] for s in steps if not s.get("soft"))
+    hard_ok = channel_ok and all(s["ok"] for s in steps if not s.get("soft"))
     started = False
-    if qq_res.get("ok"):
+    if channel_ok:
         try:
             await sup.restart()
             started = True
             steps.append({"name": "启动机器人", "ok": True, "detail": "消息通道已上线"})
+            if cfg.qq.platform == "official" and cfg.qq.owner_only and not store.load().qq.owner_id:
+                steps.append({"name": "绑定主人", "ok": True,
+                              "detail": f"在 QQ 私聊里发配对码 {store.load().qq.pair_code}"})
         except Exception as exc:
             steps.append({"name": "启动机器人", "ok": False, "detail": str(exc)[:160]})
     return {"ok": hard_ok, "steps": steps, "started": started, "status": sup.status()}
@@ -265,7 +320,25 @@ async def llm_test():
 @app.post("/api/qq/probe")
 async def qq_probe():
     cfg = store.load()
+    if cfg.qq.platform == "official":
+        return await probe_official(cfg.qq.app_id, cfg.qq.app_secret, api_base=cfg.qq.api_base,
+                                    token_url=cfg.qq.token_url, sandbox=cfg.qq.sandbox)
     return await probe(cfg.qq.ws_url, cfg.qq.access_token)
+
+
+@app.post("/api/qq/pair")
+async def qq_pair(request: Request):
+    """重新生成配对码 / 解除当前绑定（只影响本机的 owner_id，不动账号）。"""
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        pass
+    if body.get("unbind"):
+        store.update({"qq": {"owner_id": "", "pair_code": ""}})
+        log("warn", "已解除主人绑定")
+    code = _ensure_pair_code(store.load())
+    return {"ok": True, "pair_code": code, "owner_id": store.load().qq.owner_id}
 
 
 @app.post("/api/persona/preview")
