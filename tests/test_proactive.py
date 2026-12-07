@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -18,7 +19,8 @@ from aiohttp import web
 ROOT = Path(__file__).resolve().parent.parent
 APP = "http://127.0.0.1:45348"
 MOCK = "http://127.0.0.1:3001"
-LLM = "http://127.0.0.1:18080/v1"
+LLM_PORT = os.getenv("MOCK_LLM_PORT", "18090")
+LLM = f"http://127.0.0.1:{LLM_PORT}/v1"
 FRIEND = 20002
 
 results: list[tuple[str, bool, str]] = []

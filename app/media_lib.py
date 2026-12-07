@@ -105,6 +105,11 @@ class ImageGenerator:
     def ready(self) -> bool:
         return bool(self.cfg.enabled and self.cfg.api_key and self.cfg.model)
 
+    @property
+    def free_ready(self) -> bool:
+        return bool(self.cfg.enabled and not self.ready
+                    and getattr(self.cfg, "free_fallback", False))
+
     def _url(self) -> str:
         base = (self.cfg.base_url or "").strip().rstrip("/")
         if not base.startswith(("http://", "https://")):
@@ -116,6 +121,8 @@ class ImageGenerator:
     async def generate(self, prompt: str) -> tuple[Path | None, str]:
         """返回 (本地图片路径, 错误信息)。"""
         if not self.ready:
+            if self.free_ready:
+                return await self._free_generate(prompt)
             return None, "未启用或未配置画图模型"
         prompt = prompt.strip()[:600]
         payload = {
@@ -153,3 +160,26 @@ class ImageGenerator:
                 return path, ""
         except Exception as exc:
             return None, f"{type(exc).__name__}: {exc}"
+
+    async def _free_generate(self, prompt: str) -> tuple[Path | None, str]:
+        """免密钥公共画图：不用 Key，内容会经过第三方；失败就返回错误让上层退化。"""
+        from urllib.parse import quote
+        prompt = (prompt or "一张温暖的插画").strip()[:300]
+        try:
+            w, h = (self.cfg.size or "1024x1024").replace("×", "x").split("x")[:2]
+        except Exception:
+            w, h = "1024", "1024"
+        url = (f"https://image.pollinations.ai/prompt/{quote(prompt)}"
+               f"?width={w}&height={h}&nologo=true&model=flux")
+        try:
+            async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
+                resp = await client.get(url)
+            if resp.status_code >= 400 or not resp.content:
+                return None, f"公共画图接口 HTTP {resp.status_code}"
+            folder = _abs("data/media/generated")
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"free-{int(time.time() * 1000)}.png"
+            path.write_bytes(resp.content)
+            return path, ""
+        except Exception as exc:
+            return None, f"公共画图接口失败：{type(exc).__name__}: {exc}"

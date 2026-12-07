@@ -28,7 +28,7 @@ from .qq.brain import Brain
 from .qq.official import OfficialBot, probe_official
 from .qq.onebot import OneBotClient, probe
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 PLUGIN_ID = "qq-ai-assistant"
 UI_DIR = ROOT / "ui"
 
@@ -687,6 +687,10 @@ async def creator_video(request: Request):
     if image_path is None:
         image_path = MediaLibrary(cfg.media.images_dir, cfg.media.videos_dir).pick("image")
         source = "图库"
+    if image_path is None:
+        # 都没有：现画一张当封面，保证按钮点了就有视频
+        image_path = await asyncio.to_thread(make_sticker, prompt[:6] or "看你", "happy", 720)
+        source = "自制封面"
     if image_path is None:
         raise HTTPException(400, "没有可用图片，先往媒体库放一张或配置 AI 画图")
     clip = await asyncio.to_thread(image_to_video, Path(image_path))

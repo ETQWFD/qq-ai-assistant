@@ -3,7 +3,12 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 PORT="${QQ_PORT:-45348}"
+LLM_PORT="${QQ_LOCAL_PORT:-8090}"
 while true; do
+  # 本地小模型掉了也一起拉起来（没配 Key 时它就是大脑）
+  if ! curl -fsS "http://127.0.0.1:${LLM_PORT}/health" >/dev/null 2>&1; then
+    bash scripts/local_llm.sh >/dev/null 2>&1 || true
+  fi
   if ! curl -fsS "http://127.0.0.1:${PORT}/api/meta" >/dev/null 2>&1; then
     echo "[keepalive] $(date '+%F %T') 启动 QQ 助手"
     python3 run.py --no-browser >> data/logs/keepalive.log 2>&1

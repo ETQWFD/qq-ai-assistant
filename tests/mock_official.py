@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from typing import Any
 
@@ -34,7 +35,8 @@ async def token(request: web.Request) -> web.Response:
 
 
 async def gateway(request: web.Request) -> web.Response:
-    return web.json_response({"url": "ws://127.0.0.1:18081/ws"})
+    port = os.getenv("MOCK_OFFICIAL_PORT", "18081")
+    return web.json_response({"url": f"ws://127.0.0.1:{port}/ws"})
 
 
 async def me(request: web.Request) -> web.Response:
@@ -136,4 +138,5 @@ def make_app() -> web.Application:
 
 
 if __name__ == "__main__":
-    web.run_app(make_app(), host="127.0.0.1", port=18081, print=None)
+    web.run_app(make_app(), host="127.0.0.1",
+                port=int(os.getenv("MOCK_OFFICIAL_PORT", "18081")), print=None)

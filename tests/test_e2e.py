@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -17,7 +18,8 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 APP = "http://127.0.0.1:45348"
 MOCK = "http://127.0.0.1:3001"
-LLM = "http://127.0.0.1:18080/v1"
+LLM_PORT = os.getenv("MOCK_LLM_PORT", "18090")
+LLM = f"http://127.0.0.1:{LLM_PORT}/v1"
 USER = 20002
 GROUP = 30003
 
@@ -100,7 +102,8 @@ def main() -> int:
 
     mock = None
     if not _ok(MOCK + "/_health"):
-        mock = subprocess.Popen([sys.executable, str(ROOT / "tests" / "mock_server.py")], cwd=str(ROOT))
+        mock = subprocess.Popen([sys.executable, str(ROOT / "tests" / "mock_server.py")], cwd=str(ROOT),
+                                env={**os.environ, "MOCK_LLM_PORT": LLM_PORT})
     try:
         if not wait(lambda: _ok(MOCK + "/_health"), timeout=10):
             print("假协议端没起来")

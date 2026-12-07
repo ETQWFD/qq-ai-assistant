@@ -70,7 +70,24 @@ python run.py          # 打开 http://127.0.0.1:45348
 系统还需要 `ffmpeg`（语音转码）：Windows `winget install Gyan.FFmpeg`，macOS `brew install ffmpeg`，
 Ubuntu `sudo apt install ffmpeg`。没有也能跑，只是语音会自动降级为文字。
 
-没有模型 Key 也能先玩：面板里「试聊一句」走**离线演示模式**，人格链路是通的。
+### 没有 Key 也能真聊：本机小模型
+
+不想填 API Key、也不想让聊天内容经过第三方，就让 AI 在自己电脑上跑：
+
+```bash
+pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+mkdir -p ~/llm
+curl -L -o ~/llm/qwen.gguf \
+  "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+bash scripts/local_llm.sh            # 起一个 http://127.0.0.1:8090/v1
+```
+
+然后打开面板，在「AI 模型」里点 **一键用本机小模型**，地址是
+`http://127.0.0.1:8090/v1`、模型 `qwen2.5-1.5b-instruct`、Key 随便填。
+2 核 3G 的机器实测一句 4～6 秒，够正常聊天；不联网、不要 Key、内容不出本机。
+
+> 完全没配模型时还有两层兜底：免密钥公共模型（Pollinations，有频率限制）→ 离线演示语。
+> 三条路都断的时候，插件会明确说「模型接口没接上」，而不是假装在聊。
 
 ## 接入 QQ（两种方式，面板里切换）
 
@@ -161,6 +178,7 @@ loginctl enable-linger $USER
 - 在「消息能力 → 图片与视频」里打开开关，然后把图/视频拖进媒体库（也支持按钮上传）。
 - 聊天里说「发张图给我看看」「来段视频」，AI 会先回一句话，再从媒体库挑一个发过去。
 - 配了 **AI 画图**（OpenAI 兼容 `/images/generations`）后，说「画一只橘猫」会现场画一张再发。
+- 画图没开、图库也空的时候，会用表情包引擎现做一张发过去，不会让你「要图没图」。
 - 也支持指令：`/画 一只橘猫`、`/图`、`/视频`。
 
 QQ 端语音/视频用的是 OneBot 的 `record` / `video` 段，文件以 `base64://` 传输，
@@ -212,8 +230,9 @@ app/
   qq/brain.py    准入、主人绑定、记忆、意图、分段、语音/图片/视频发送
   proactive.py   主动分享：分享库、免打扰、每日上限、被动排队补发
   creator.py     自带创作：PIL 表情包、ffmpeg 图片运镜成视频
+  local_llm.py   本地小模型服务（OpenAI 兼容，给「不要 Key」准备的）
 ui/              设置面板（原生 HTML/CSS/JS，无构建步骤）
-tests/           假协议端 + 假开放平台 + 假模型；24 + 25 项端到端断言
+tests/           假协议端 + 假开放平台 + 假模型；24 + 25 + 16 项端到端断言
 data/            config.json / memory.db / 素材 / 日志（密钥不入库）
 ```
 

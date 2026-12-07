@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from typing import Any
 
@@ -173,8 +174,9 @@ async def main() -> None:
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", 3001).start()
-    await web.TCPSite(runner, "127.0.0.1", 18080).start()
-    print("mock 协议端 ws://127.0.0.1:3001  假模型 http://127.0.0.1:18080/v1")
+    llm_port = int(os.getenv("MOCK_LLM_PORT", "18090"))
+    await web.TCPSite(runner, "127.0.0.1", llm_port).start()
+    print(f"mock 协议端 ws://127.0.0.1:3001  假模型 http://127.0.0.1:{llm_port}/v1")
     await asyncio.Event().wait()
 
 

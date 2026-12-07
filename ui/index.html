@@ -245,6 +245,7 @@
           </label>
         </div>
         <div class="row-actions">
+          <button class="btn ghost sm" id="btn-use-local">一键用本机小模型（无需 Key）</button>
           <button class="btn ghost sm" id="btn-test-model">测试模型连通</button>
           <span class="inline-result" id="model-result"></span>
         </div>
@@ -426,6 +427,7 @@
               <option value="512x512">512 × 512</option>
             </select>
           </label>
+          <label class="switch"><input type="checkbox" id="f-gen-free" /><span></span><b>没配 Key 时用免密钥公共画图（会经过第三方）</b></label>
           <div class="engine" id="gen-status">检测中…</div>
           <button class="btn ghost sm" id="btn-test-gen">生成一张测试图</button>
         </div>

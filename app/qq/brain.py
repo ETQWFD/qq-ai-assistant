@@ -298,9 +298,10 @@ class Brain:
             self.log("error", f"发送失败：{type(exc).__name__}: {exc}")
             return
 
-        if cfg.capability.sticker_reply and not images and self._should_sticker(text):
+        if cfg.capability.sticker_reply and not images and self._should_sticker(text, cfg):
             sticker = None
-            if cfg.capability.sticker_generate and random.random() < 0.45:
+            if (cfg.capability.sticker_generate
+                    and random.random() < cfg.capability.sticker_generate_probability):
                 sticker = await asyncio.to_thread(make_sticker, self._sticker_text(text), mood_of(text))
             if not sticker:
                 sticker = StickerLibrary(cfg.capability.sticker_dir).pick()
@@ -344,6 +345,10 @@ class Brain:
                     self.log("warn", f"视频素材画图失败：{err}")
             if still is None:
                 still = lib.pick("image")
+            if still is None:
+                # 画图也不可用、图库也空：用表情包引擎现做一张竖版图当封面
+                still = await asyncio.to_thread(make_sticker, text[:6] or "看你", mood_of(text), 720)
+                self.log("info", "视频封面用自制图片顶上")
             if still:
                 clip = await asyncio.to_thread(image_to_video, Path(still))
                 if clip:
@@ -368,6 +373,12 @@ class Brain:
         path = lib.pick("image")
         if path:
             await self._send_image(target, path)
+            return
+        # 图库空、画图也没开：现场做一张表情图，保证「要图有图」
+        made = await asyncio.to_thread(make_sticker, text[:6] or "给", mood_of(text), 720)
+        if made:
+            await self._send_image(target, made)
+            self.log("ok", "图库为空，已现做一张图发出")
         else:
             self.log("warn", "图片库为空，跳过图片发送")
 
@@ -547,9 +558,10 @@ class Brain:
         return "在呢"
 
     @staticmethod
-    def _should_sticker(text: str) -> bool:
+    def _should_sticker(text: str, cfg=None) -> bool:
         keys = ("哈哈", "笑死", "嘿嘿", "hhh", "233", "离谱", "无语", "好家伙")
-        return any(k in text.lower() for k in keys) and random.random() < 0.6
+        chance = getattr(getattr(cfg, "capability", None), "sticker_probability", 0.6)
+        return any(k in text.lower() for k in keys) and random.random() < chance
 
     def _activity(self, item: dict) -> None:
         self.stats.recent.append(item)

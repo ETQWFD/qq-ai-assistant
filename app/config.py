@@ -131,6 +131,9 @@ class AIConfig(BaseModel):
     max_tokens: int = 512
     history_turns: int = 8
     timeout: float = 60.0
+    # 没有 Key 时的兜底：免密钥公共模型（会把对话内容发给第三方，可随时关）
+    free_fallback: bool = False
+    free_url: str = "https://text.pollinations.ai/openai"
 
 
 class PersonaConfig(BaseModel):
@@ -151,6 +154,8 @@ class CapabilityConfig(BaseModel):
     image_understand: bool = True
     sticker_reply: bool = True
     sticker_generate: bool = True    # 没有合适表情包时自己画一张
+    sticker_probability: float = 0.6        # 一句话戳到笑点时发不发（0~1）
+    sticker_generate_probability: float = 0.45  # 现画一张的概率（0~1）
     sticker_dir: str = "data/stickers"
     split_long: bool = True
     max_bubble_chars: int = 180
@@ -164,6 +169,7 @@ class ImageGenConfig(BaseModel):
     api_key: str = ""  # 落盘加密
     model: str = ""
     size: str = "1024x1024"
+    free_fallback: bool = False   # 没配 Key 时用免密钥公共画图接口
 
 
 class MediaConfig(BaseModel):

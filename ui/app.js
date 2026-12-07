@@ -94,7 +94,7 @@ const FIELDS = {
   genKey: "#f-gen-key", genSize: "#f-gen-size",
   memEnabled: "#f-mem-enabled", memFacts: "#f-mem-facts",
   memSum: "#f-mem-sum", memCtx: "#f-mem-ctx",
-  appid: "#f-appid", appsecret: "#f-appsecret",
+  appid: "#f-appid", appsecret: "#f-appsecret", free: "#f-free", genFree: "#f-gen-free",
   ownerOnly: "#f-owner-only", sandbox: "#f-sandbox",
 };
 
@@ -124,6 +124,7 @@ function fillForm(cfg) {
   $(FIELDS.token).placeholder = qq.access_token ? "已保存，留空不改" : "协议端没设置就留空";
   $(FIELDS.key).value = "";
   $(FIELDS.key).placeholder = ai.has_api_key ? "已加密保存（••••），留空不改" : "sk-...";
+  $(FIELDS.free).checked = !!ai.free_fallback;
   $(FIELDS.base).value = ai.base_url || "";
   $(FIELDS.model).value = ai.model || "";
   $(FIELDS.vmodel).value = ai.vision_model || "";
@@ -160,6 +161,7 @@ function fillForm(cfg) {
   $(FIELDS.sendImage).checked = !!cfg.media.send_image;
   $(FIELDS.sendVideo).checked = !!cfg.media.send_video;
   $(FIELDS.gen).checked = !!cfg.image_gen.enabled;
+  $(FIELDS.genFree).checked = !!cfg.image_gen.free_fallback;
   $(FIELDS.genBase).value = cfg.image_gen.base_url || "";
   $(FIELDS.genModel).value = cfg.image_gen.model || "";
   $(FIELDS.genKey).value = "";
@@ -228,6 +230,7 @@ function collect() {
   if (secret) qq.app_secret = secret;
 
   const ai = {
+    free_fallback: $(FIELDS.free).checked,
     base_url: $(FIELDS.base).value.trim(),
     model: $(FIELDS.model).value.trim(),
     vision_model: $(FIELDS.vmodel).value.trim(),
@@ -260,6 +263,7 @@ function collect() {
   };
   const image_gen = {
     enabled: $(FIELDS.gen).checked,
+    free_fallback: $(FIELDS.genFree).checked,
     base_url: $(FIELDS.genBase).value.trim(),
     model: $(FIELDS.genModel).value.trim(),
     size: $(FIELDS.genSize).value,
@@ -408,6 +412,26 @@ $("#btn-save-verify").addEventListener("click", async () => {
 $("#verify-close").addEventListener("click", () => { $verifyModal.hidden = true; });
 
 /* ------------------------------ 测试按钮 ------------------------------ */
+$("#btn-use-local").addEventListener("click", async () => {
+  const el = $("#model-result");
+  $("#f-base").value = "http://127.0.0.1:8090/v1";
+  $("#f-key").value = "local-no-key";
+  $("#f-model").value = "qwen2.5-1.5b-instruct";
+  try {
+    await saveConfig(false);
+    el.className = "inline-result";
+    el.textContent = "已切到本机小模型，正在自检…";
+    const res = await api("/api/llm/test", { method: "POST" });
+    el.className = "inline-result " + (res.ok ? "ok" : "err");
+    el.textContent = res.ok
+      ? `本机模型可用 · ${res.latency_ms}ms · “${res.message}”`
+      : (res.message || "本机模型没起来，先运行 scripts/local_llm.sh");
+  } catch (e) {
+    el.className = "inline-result err";
+    el.textContent = e.message;
+  }
+});
+
 $("#btn-test-model").addEventListener("click", async () => {
   const el = $("#model-result");
   el.className = "inline-result";

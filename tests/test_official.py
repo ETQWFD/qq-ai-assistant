@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -16,8 +17,10 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = "http://127.0.0.1:45348"
-MOCK = "http://127.0.0.1:18081"
-LLM = "http://127.0.0.1:18080/v1"
+MOCK_PORT = os.getenv("MOCK_OFFICIAL_PORT", "18085")
+MOCK = f"http://127.0.0.1:{MOCK_PORT}"
+LLM_PORT = os.getenv("MOCK_LLM_PORT", "18090")
+LLM = f"http://127.0.0.1:{LLM_PORT}/v1"
 OWNER = "OWNER_OPENID"
 STRANGER = "STRANGER_OPENID"
 
@@ -79,6 +82,15 @@ def push_wait(text: str, user: str = OWNER, timeout: float = 20) -> None:
     wait(lambda: len(msgs()) > before, timeout=timeout)
 
 
+def wait_files(ftype: int, since: int, timeout: float = 25) -> list[dict]:
+    end = time.time() + timeout
+    while time.time() < end:
+        hit = [x for x in files()[since:] if int(x["body"].get("file_type", 0) or 0) == ftype]
+        if hit:
+            return hit
+        time.sleep(0.3)
+    return []
+
 def main() -> int:
     try:
         get("/api/meta")
@@ -89,17 +101,18 @@ def main() -> int:
     spawned = []
     if not _healthy(MOCK + "/_received"):
         spawned.append(subprocess.Popen([sys.executable, str(ROOT / "tests" / "mock_official.py")],
-                                        cwd=str(ROOT)))
+                                        cwd=str(ROOT), env={**os.environ, "MOCK_OFFICIAL_PORT": MOCK_PORT}))
     if not _healthy(LLM.replace("/v1", "") + "/_health"):
         spawned.append(subprocess.Popen([sys.executable, str(ROOT / "tests" / "mock_server.py")],
-                                        cwd=str(ROOT)))
+                                        cwd=str(ROOT),
+                                        env={**os.environ, "MOCK_LLM_PORT": LLM_PORT}))
     try:
         if not wait(lambda: _healthy(MOCK + "/_received"), timeout=12):
             print("假开放平台没起来")
             return 2
         wait(lambda: _healthy(LLM.replace("/v1", "") + "/_health"), timeout=12)
         post("/_reset", base=MOCK)
-        post("/_reset", base="http://127.0.0.1:18080")
+        post("/_reset", base=f"http://127.0.0.1:{LLM_PORT}")
 
         # ---------- 1. 配置官方机器人 ---------- #
         r = post("/api/config", {
@@ -112,7 +125,8 @@ def main() -> int:
                    "temperature": 0.9, "max_tokens": 256},
             "persona": {"preset_id": "warm", "nickname": "小满", "tone": 80, "use_emoji": True},
             "capability": {"voice_reply": False, "voice_probability": 0, "image_understand": True,
-                           "sticker_reply": True, "split_long": True},
+                           "sticker_reply": True, "sticker_probability": 1.0,
+                           "sticker_generate_probability": 1.0, "split_long": True},
             "image_gen": {"enabled": False, "base_url": LLM, "api_key": "test-key",
                           "model": "mock-image", "size": "512x512"},
             "media": {"send_image": True, "send_video": True},
@@ -131,8 +145,9 @@ def main() -> int:
         # ---------- 2. 陌生人拦截 ---------- #
         before = len(msgs())
         push("你好，我是路人", STRANGER)
-        time.sleep(1.6)
-        check("未绑定时陌生人被忽略", len(msgs()) == before, f"{before} → {len(msgs())}")
+        time.sleep(2.2)
+        hint = last_content() if len(msgs()) > before else ""
+        check("未绑定时给陌生人回配对提示", ("配对" in hint or "面板" in hint), hint[:40] or "没有回复")
 
         # ---------- 3. 配对码绑定 ---------- #
         code = get("/api/status").json().get("pair_code", "")
@@ -152,7 +167,7 @@ def main() -> int:
         check("被动回复带 msg_seq", int(body.get("msg_seq") or 0) >= 1, str(body.get("msg_seq")))
         check("鉴权头是 QQBot token", msgs()[-1]["auth"].startswith("QQBot "), msgs()[-1]["auth"][:24])
         check("带了 AppID 头", msgs()[-1]["appid"] == "100000001", msgs()[-1]["appid"])
-        persona = get("/_received", "http://127.0.0.1:18080").json().get("persona_seen", 0)
+        persona = get("/_received", f"http://127.0.0.1:{LLM_PORT}").json().get("persona_seen", 0)
         check("回复走了人格链路", persona >= 1, f"{persona}")
         check("有情绪、不是冷冰冰的模板", any(w in last_content() for w in
                                         ["辛苦", "累", "抱", "歇", "陪", "别硬撑", "先", "嗯"]),
@@ -166,36 +181,35 @@ def main() -> int:
 
         # ---------- 6. 图片 ---------- #
         f0, m0 = len(files()), len(msgs())
-        push_wait("发张图给我看看")
-        up = files()[f0:] if len(files()) > f0 else []
+        push("发张图给我看看")
+        up = wait_files(1, f0)
         sent = msgs()[m0:] if len(msgs()) > m0 else []
         media_msg = [m for m in sent if int(m["body"].get("msg_type") or 0) == 7]
-        check("图片已上传", bool(up) and int(up[0]["body"].get("file_type", 0)) == 1,
-              f"file_type={up[0]['body'].get('file_type') if up else '-'}")
+        check("图片已上传", bool(up), f"file_type={1 if up else '-'}")
         check("图片以富媒体消息发出", bool(media_msg) and bool(media_msg[-1]["body"].get("media", {}).get("file_info")),
               str(media_msg[-1]["body"].get("media") if media_msg else ""))
 
         # ---------- 7. 视频 ---------- #
-        f0, m0 = len(files()), len(msgs())
-        push_wait("来段视频")
-        up = files()[f0:]
-        check("视频已上传", bool(up) and int(up[0]["body"].get("file_type", 0)) == 2,
-              f"file_type={up[0]['body'].get('file_type') if up else '-'}")
+        f0 = len(files())
+        push("来段视频")
+        up = wait_files(2, f0, timeout=40)
+        check("视频已上传", bool(up), f"file_type={2 if up else '-'}")
 
         # ---------- 8. 语音 ---------- #
         post("/api/config", {"capability": {"voice_reply": True, "voice_probability": 100,
                                             "voice_name": "zh-CN-XiaoyiNeural"}})
         f0 = len(files())
-        push_wait("那你早点休息吧")
-        up = [x for x in files()[f0:] if int(x["body"].get("file_type", 0)) == 3]
+        push("那你早点休息吧")
+        up = wait_files(3, f0, timeout=30)
         check("语音合成并上传", bool(up), f"uploads={len(up)}")
         post("/api/config", {"capability": {"voice_reply": False, "voice_probability": 0}})
 
         # ---------- 9. 表情包 ---------- #
-        f0 = len(files())
-        push_wait("哈哈哈哈哈笑死我了")
-        names = [x["body"].get("file_name", "") for x in files()[f0:]]
-        check("情绪到点会补表情包", any(n.endswith((".png", ".jpg", ".gif")) for n in names), ",".join(names)[:60])
+        start = len(files())
+        push("哈哈哈哈哈笑死我了")
+        hit = wait_files(1, start, timeout=20)
+        names = [x["body"].get("file_name", "") for x in hit]
+        check("情绪到点会补表情包", bool(hit), ",".join(names)[:60] or "没有表情包")
 
         # ---------- 10. 记忆 ---------- #
         push_wait("我叫阿澈，我在杭州做设计")
@@ -230,8 +244,8 @@ def main() -> int:
 
 def _healthy(url: str) -> bool:
     try:
-        httpx.get(url, timeout=2)
-        return True
+        r = httpx.get(url, timeout=2)
+        return r.status_code == 200
     except Exception:
         return False
 
