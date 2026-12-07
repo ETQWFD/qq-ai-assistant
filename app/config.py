@@ -80,11 +80,21 @@ class QQConfig(BaseModel):
 
     account: str = ""
     password: str = ""  # 落盘加密
+    platform: Literal["onebot", "official"] = "onebot"
     login_mode: Literal["password", "qrcode"] = "password"
     protocol: Literal["napcat", "lagrange", "custom"] = "napcat"
     ws_url: str = "ws://127.0.0.1:3001"
     http_url: str = "http://127.0.0.1:3000"
     access_token: str = ""  # 落盘加密
+    # —— QQ 开放平台官方机器人（QQ Bot API v2）——
+    app_id: str = ""
+    app_secret: str = ""      # 落盘加密
+    api_base: str = "https://api.sgroup.qq.com"
+    token_url: str = "https://bots.qq.com/app/getAppAccessToken"
+    sandbox: bool = False
+    owner_only: bool = True   # 只跟自己聊
+    owner_id: str = ""        # 绑定后写入，绑定前需要用配对码
+    pair_code: str = ""       # 本机 6 位配对码，面板可见
     auto_connect: bool = True
 
     private_enabled: bool = True
@@ -187,7 +197,7 @@ class AppConfig(BaseModel):
 
 
 _SECRET_FIELDS = ("password", "api_key", "access_token")
-_SECRET_SECTIONS = {"qq": ("password", "access_token"), "ai": ("api_key",), "image_gen": ("api_key",)}
+_SECRET_SECTIONS = {"qq": ("password", "access_token", "app_secret"), "ai": ("api_key",), "image_gen": ("api_key",)}
 
 
 class ConfigStore:
@@ -254,6 +264,8 @@ class ConfigStore:
         cfg = raw.model_dump()
         cfg["qq"]["password"] = mask(raw.qq.password)
         cfg["qq"]["access_token"] = mask(raw.qq.access_token)
+        cfg["qq"]["app_secret"] = mask(raw.qq.app_secret)
+        cfg["qq"]["has_app_secret"] = bool(raw.qq.app_secret)
         cfg["ai"]["api_key"] = mask(raw.ai.api_key)
         cfg["qq"]["has_password"] = bool(raw.qq.password)
         cfg["ai"]["has_api_key"] = bool(raw.ai.api_key)

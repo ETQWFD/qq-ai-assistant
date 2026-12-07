@@ -146,6 +146,25 @@ class Brain:
 
         text, images, at_me, video_seen = self._parse(segments, self_id)
         group_id = str(payload.get("group_id") or "")
+        raw_text = text.strip()
+
+        # —— 官方机器人：只跟主人聊，陌生人用配对码绑定 —— #
+        if cfg.qq.platform == "official" and cfg.qq.owner_only:
+            owner = cfg.qq.owner_id
+            if not owner:
+                if msg_type == "private" and cfg.qq.pair_code and raw_text == cfg.qq.pair_code:
+                    store.update({"qq": {"owner_id": user_id}})
+                    self.log("ok", f"主人已绑定：{user_id}")
+                    await self._say({"type": "private", "id": user_id},
+                                    "绑定好了，以后这里只有你和我。想聊什么都可以，我一直在。")
+                    self._activity({"dir": "in", "who": "系统", "text": "主人配对成功",
+                                    "target": "private", "at": time.time()})
+                else:
+                    self.log("info", f"未绑定状态下忽略来自 {user_id} 的消息（需配对码）")
+                return
+            if user_id != owner:
+                self.log("info", f"已忽略非主人消息：{user_id}")
+                return
 
         if msg_type == "group":
             if not cfg.qq.groups_enabled:

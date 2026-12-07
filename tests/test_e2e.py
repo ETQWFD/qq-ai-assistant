@@ -110,7 +110,7 @@ def main() -> int:
 
         # ---------- 1. 配置与启动 ---------- #
         r = post("/api/config", {
-            "qq": {"account": "10001", "login_mode": "qrcode", "ws_url": "ws://127.0.0.1:3001",
+            "qq": {"platform": "onebot", "account": "10001", "login_mode": "qrcode", "ws_url": "ws://127.0.0.1:3001",
                    "http_url": "http://127.0.0.1:3000", "auto_connect": True,
                    "private_enabled": True, "groups_enabled": True, "group_need_at": True,
                    "reply_delay_ms": 60},

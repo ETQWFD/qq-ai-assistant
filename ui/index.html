@@ -96,13 +96,13 @@
         </div>
         <div class="card">
           <div class="card-head"><h3>运行状态</h3><span class="hint" id="uptime">—</span></div>
-          <div class="kv"><span>协议端</span><b id="k-ws">—</b></div>
+          <div class="kv"><span>消息通道</span><b id="k-ws">—</b></div>
           <div class="kv"><span>登录账号</span><b id="k-account">—</b></div>
           <div class="kv"><span>在线昵称</span><b id="k-nick">—</b></div>
           <div class="kv"><span>重连次数</span><b id="k-reconnect">0</b></div>
           <div class="kv"><span>收发动作</span><b id="k-actions">0</b></div>
           <div class="card-actions">
-            <button class="btn ghost sm" id="btn-probe">测试协议端</button>
+            <button class="btn ghost sm" id="btn-probe">测试通道</button>
             <button class="btn ghost sm" id="btn-test-llm">测试模型</button>
             <button class="btn ghost sm" id="btn-reset-ctx">清空记忆</button>
           </div>
@@ -112,9 +112,41 @@
 
     <!-- ---------- QQ 助手配置 ---------- -->
     <section class="page" id="page-config">
-      <div class="banner" id="cfg-banner">填写完成后点「保存并连接」，会依次校验账号、模型与协议端。</div>
+      <div class="banner" id="cfg-banner">填写完成后点「保存并连接」，会依次校验凭据、模型与消息通道。</div>
 
       <div class="card">
+        <div class="card-head">
+          <div><h3>接入方式</h3><p class="sub">官方机器人走 QQ 开放平台官方接口；自建协议端走 OneBot v11（NapCat / Lagrange）。</p></div>
+          <span class="badge" id="platform-badge">—</span>
+        </div>
+        <div class="tabs" id="platform-tabs">
+          <button class="tab active" data-platform="official">QQ 官方机器人</button>
+          <button class="tab" data-platform="onebot">自建协议端（NapCat）</button>
+        </div>
+
+        <div class="form-grid" id="official-fields">
+          <label class="field">
+            <span>AppID</span>
+            <input id="f-appid" placeholder="开放平台 → 机器人 → 开发设置里的 AppID" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>AppSecret <em>本地加密存储</em></span>
+            <div class="input-wrap">
+              <input id="f-appsecret" type="password" placeholder="已保存则留空不改" autocomplete="off" />
+              <button class="eye" id="toggle-secret" type="button" aria-label="显示密钥">👁</button>
+            </div>
+          </label>
+          <label class="switch span2"><input type="checkbox" id="f-owner-only" /><span></span><b>只跟我聊（陌生人需配对码绑定）</b></label>
+          <label class="switch span2"><input type="checkbox" id="f-sandbox" /><span></span><b>沙箱环境（sandbox.api.sgroup.qq.com）</b></label>
+          <div class="note span2" id="pair-box">
+            绑定状态：<b id="pair-state">未绑定</b>
+            <span id="pair-tip">配对码 <b id="pair-code">—</b>，在 QQ 私聊里发这 6 位数字即可绑定</span>
+            <button class="btn ghost sm" id="btn-pair" type="button">重新生成 / 解绑</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card onebot-only">
         <div class="card-head">
           <div><h3>账号登录</h3><p class="sub">账号密码只加密保存在本机 data/config.json，不会上传到任何服务器。</p></div>
           <span class="badge" id="account-badge">未配置</span>
@@ -138,7 +170,7 @@
             </div>
           </label>
           <label class="field">
-            <span>协议端</span>
+            <span>消息通道</span>
             <select id="f-protocol">
               <option value="napcat">NapCat（推荐）</option>
               <option value="lagrange">Lagrange</option>
@@ -483,19 +515,19 @@
       <div class="card about-card">
         <div class="about-head">
           <div class="brand-logo lg"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5C4 5.6 5.6 4 7.5 4h9C18.4 4 20 5.6 20 7.5v6c0 1.9-1.6 3.5-3.5 3.5H10l-4.2 3.2c-.5.4-1.3 0-1.3-.7V17c-.3-.6-.5-1.3-.5-2V7.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="10.5" r="1.1" fill="currentColor"/><circle cx="12.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="16" cy="10.5" r="1.1" fill="currentColor"/></svg></div>
-          <div><h2>QQ AI 助手</h2><p>本地设置面板 · OneBot v11 消息桥 · 人格化聊天</p></div>
+          <div><h2>QQ AI 助手</h2><p>本地设置面板 · 官方机器人 / OneBot v11 · 人格化聊天</p></div>
         </div>
         <div class="about-grid">
           <div><label>版本</label><b id="about-version">1.0.0</b></div>
           <div><label>插件 ID</label><b>qq-ai-assistant</b></div>
-          <div><label>协议</label><b>OneBot v11</b></div>
+          <div><label>消息协议</label><b>QQ Bot API v2 / OneBot v11</b></div>
           <div><label>Python</label><b id="about-python">—</b></div>
           <div><label>本机设置地址</label><b>127.0.0.1:45348</b></div>
           <div><label>仓库</label><b id="about-repo">github.com/ETQWFD/qq-ai-assistant</b></div>
         </div>
         <div class="disclaimer">
           <b>使用说明</b>
-          <p>本插件是本地运行的第三方工具，与腾讯公司无关，请使用自己的账号并遵守 QQ 软件许可协议；不建议用于陌生人批量消息。账号密码仅加密保存在本机，协议端建议使用 NapCat 的扫码登录。</p>
+          <p>本插件是本地运行的第三方工具，与腾讯公司无关，请使用自己的账号并遵守 QQ 软件许可协议。支持 QQ 开放平台官方机器人（AppID/AppSecret）与自建协议端（OneBot v11）。凭据只加密保存在本机，日志与接口都不输出明文。</p>
         </div>
       </div>
     </section>
@@ -506,7 +538,7 @@
 <div class="modal-mask" id="verify-modal" hidden>
   <div class="modal">
     <h3>正在连接</h3>
-    <p class="modal-sub">依次检查账号、模型和 QQ 协议端</p>
+    <p class="modal-sub">依次检查凭据、模型和消息通道</p>
     <div class="steps" id="verify-steps"></div>
     <div class="modal-foot"><button class="btn ghost" id="verify-close" hidden>关闭</button></div>
   </div>
