@@ -131,7 +131,8 @@ class OfficialBot:
                 url = await self._gateway()
                 self._log("info", f"官方机器人：正在连接网关 {url}")
                 async with websockets.connect(url, max_size=16 * 1024 * 1024,
-                                              ping_interval=None) as ws:
+                                              ping_interval=20, ping_timeout=20,
+                                              close_timeout=5) as ws:
                     await self._session(ws, token)
                 if not self._closing:
                     self.state.status = "connecting"
@@ -152,6 +153,7 @@ class OfficialBot:
     async def _session(self, ws, token: str) -> None:
         hello = json.loads(await asyncio.wait_for(ws.recv(), timeout=30))
         interval = (hello.get("d") or {}).get("heartbeat_interval", 41250) / 1000
+        interval = max(10.0, min(interval, 30.0))   # 网关偶尔不推 hello 间隔，别等太久被判定掉线
         await ws.send(json.dumps({
             "op": 2,
             "d": {"token": f"QQBot {token}", "intents": self.intents,
